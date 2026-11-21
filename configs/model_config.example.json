@@ -1,0 +1,7 @@
+{
+  "model_repository": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+  "model_file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+  "model_file_sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+  "local_model_path": "SET_THIS_ON_YOUR_MACHINE",
+  "chat_template_policy": "Use the tokenizer chat template for every call."
+}
