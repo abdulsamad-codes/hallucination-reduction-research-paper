@@ -54,6 +54,19 @@ def balanced_sample(df: pd.DataFrame, label_column: str, n: int) -> pd.DataFrame
     return sampled.sample(frac=1, random_state=SEED).reset_index(drop=True)
 
 
+def join_evidence_text(items: object) -> str:
+    if items is None or not hasattr(items, "__iter__"):
+        return ""
+    text_parts = []
+    for item in items:
+        if not hasattr(item, "__len__") or len(item) < 3:
+            continue
+        text = item[2]
+        if isinstance(text, str) and text.strip():
+            text_parts.append(text.strip())
+    return " ".join(text_parts)
+
+
 truthful_result = {}
 halueval_result = {}
 fever_result = {}
@@ -121,16 +134,23 @@ except Exception as exc:
 
 print("=== FEVER ===")
 try:
-    fever = load_dataset("fever/fever", "v1.0", trust_remote_code=True)
+    fever = load_dataset("copenlu/fever_gold_evidence", trust_remote_code=True)
     print("splits:", list(fever.keys()))
     frames = []
     for split_name in fever.keys():
         frame = fever[split_name].to_pandas()
         frame["_split"] = split_name
+        frame["_evidence_text"] = frame["evidence"].apply(join_evidence_text)
         frames.append(frame)
     fever_frame = pd.concat(frames, ignore_index=True)
     print("rows:", len(fever_frame))
     print("columns:", fever_frame.columns.tolist())
+    print(
+        "evidence_text_rows:",
+        int(fever_frame["_evidence_text"].str.len().gt(0).sum()),
+        "of",
+        len(fever_frame),
+    )
     print("label_balance:", fever_frame["label"].value_counts(dropna=False).to_dict())
     print("sample:", fever_frame.iloc[0].to_dict())
 
@@ -166,6 +186,10 @@ try:
         "label_balance_selected": fever_sample["normalized_label"].value_counts().to_dict(),
         "columns": fever_frame.columns.tolist(),
         "saved": str(fever_path),
+        "evidence_text_rows": int(fever_frame["_evidence_text"].str.len().gt(0).sum()),
+        "gold_evidence_corpus_status": (
+            "not audited: retrieval corpus has not been constructed"
+        ),
     }
 except Exception as exc:
     fever_result = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -232,6 +256,7 @@ try:
             .isin(initial_overlap)
             .sum()
         ),
+        "initial_gold_passage_overlap_unique": len(initial_overlap),
         "evaluated_gold_passages_removed": int(len(hframe) - len(remaining)),
         "remaining_corpus_rows": len(remaining),
     }

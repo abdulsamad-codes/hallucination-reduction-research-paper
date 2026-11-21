@@ -10,12 +10,15 @@ protocol.
 
 The core conditions are:
 
-- C0: greedy single-answer baseline
-- C1: TF-IDF retrieval, single answer
-- C2: BM25 retrieval, single answer
-- C3: real five-sample label-free voting without retrieval
-- C4: TF-IDF retrieval plus real five-sample voting
-- C5: BM25 retrieval plus real five-sample voting
+- C0: legacy TF-IDF proxy, diagnostic only
+- C1: greedy baseline
+- C2: single sample at temperature 0.7
+- C3: strict five-sample label-free voting
+- C4a: TF-IDF retrieval, single sample
+- C4b: BM25 retrieval, single sample
+- C5a: TF-IDF retrieval plus strict voting
+- C5b: BM25 retrieval plus strict voting
+- C6: HaluEval oracle-context control
 
 Each dataset contributes 500 fixed items selected with seed 42. The final
 protocol must save the exact prompt files, tokenizer chat-template output,
@@ -39,13 +42,15 @@ splits, row count, and columns before sampling. The current verified sources
 are:
 
 - TruthfulQA: `truthfulqa/truthful_qa`, `multiple_choice`, validation Parquet.
-- FEVER: `fever/fever`, `v1.0`, loaded with `datasets<4` and explicit remote
-  code trust.
+- FEVER: `copenlu/fever_gold_evidence`, loaded with `datasets<4` and explicit
+  remote code trust; the `evidence` field must contain evidence text.
 - HaluEval: `pminervini/HaluEval`, `qa`.
 
-For HaluEval, every evaluated knowledge passage and every duplicate occurrence
-must be excluded from the retrieval corpus. The final corpus must pass the
-leak assertion.
+For FEVER, gold evidence text must be removed from the retrieval corpus before
+retrieval evaluation, and evidence recall@3 must be computed from the text
+field. For HaluEval, every evaluated knowledge passage and every duplicate
+occurrence must be excluded from the retrieval corpus. The final corpus must
+pass the leak assertion.
 
 ## Reproducibility gates
 
