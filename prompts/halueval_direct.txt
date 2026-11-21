@@ -1,0 +1,6 @@
+Select the factually correct answer to the question. Output ONLY the single capital letter (A or B). Do not write any explanation.
+
+Question: {question}
+A) {opt_a}
+B) {opt_b}
+Answer:

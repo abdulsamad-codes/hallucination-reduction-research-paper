@@ -5,6 +5,7 @@
   "model_repository": "Qwen/Qwen2.5-3B-Instruct-GGUF",
   "model_file": "qwen2.5-3b-instruct-q4_k_m.gguf",
   "model_file_sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+  "model_file_local_sha256_verified": true,
   "tie_rule": "Fewer than 3 of 5 agreeing votes counts as wrong.",
   "chat_template": {
     "policy": "Use the model tokenizer's chat template for every inference call.",

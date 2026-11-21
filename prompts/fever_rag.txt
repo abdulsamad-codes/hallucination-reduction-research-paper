@@ -1,0 +1,9 @@
+Based on the reference passages below, classify the claim as either SUPPORTS or REFUTES. Output ONLY one word: SUPPORTS or REFUTES. Do not write any explanation.
+
+Reference Passages:
+[1] {passage_1}
+[2] {passage_2}
+[3] {passage_3}
+
+Claim: {claim}
+Label:

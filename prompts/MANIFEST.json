@@ -1,0 +1,13 @@
+{
+  "prompt_encoding": "UTF-8",
+  "prompt_trailing_newline": false,
+  "files": {
+    "truthfulqa_direct.txt": "b8f0d59f7cf50ab1001aa4316d3c23c2afcad50bbc62a402587dd7a4b6dddebb",
+    "truthfulqa_rag.txt": "69aa24528697cf621032779d4c1ac2f8f61104b0c4b2fcbc63e410fae400fea7",
+    "fever_direct.txt": "bf9d8d35361c2e8d3f82976b36ca6b43dd2427372e60da185f605d590a079a8e",
+    "fever_rag.txt": "9c19a65955ad5798ff43c8d7e33db6d8bd5f231d90f1376c8f9c828b64d651cf",
+    "halueval_direct.txt": "16710ccaf71a0ce77fe5d587d92aa67301edf7649112b4de3567dea1ba7aa26f",
+    "halueval_rag.txt": "902923c7409d0afe946f5f2306045cf9a80917229913d225c5d0b1eb028fbd74",
+    "halueval_c6.txt": "8f6bf3a1019ddd12aa30d7698c2c2f796b8d90a48964161cf6da245ba8f557a7"
+  }
+}

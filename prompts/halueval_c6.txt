@@ -1,0 +1,9 @@
+Using the reference passage below, select the factually correct answer to the question. Output ONLY the single capital letter (A or B). Do not write any explanation.
+
+Reference Passages:
+[1] {passage_1}
+
+Question: {question}
+A) {opt_a}
+B) {opt_b}
+Answer:

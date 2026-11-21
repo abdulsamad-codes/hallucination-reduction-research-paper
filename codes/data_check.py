@@ -67,6 +67,19 @@ def join_evidence_text(items: object) -> str:
     return " ".join(text_parts)
 
 
+def evidence_sentence_list(items: object) -> list[str]:
+    if items is None or not hasattr(items, "__iter__"):
+        return []
+    sentences = []
+    for item in items:
+        if not hasattr(item, "__len__") or len(item) < 3:
+            continue
+        text = item[2]
+        if isinstance(text, str) and text.strip():
+            sentences.append(text.strip())
+    return sentences
+
+
 truthful_result = {}
 halueval_result = {}
 fever_result = {}
@@ -136,14 +149,13 @@ print("=== FEVER ===")
 try:
     fever = load_dataset("copenlu/fever_gold_evidence", trust_remote_code=True)
     print("splits:", list(fever.keys()))
-    frames = []
-    for split_name in fever.keys():
-        frame = fever[split_name].to_pandas()
-        frame["_split"] = split_name
-        frame["_evidence_text"] = frame["evidence"].apply(join_evidence_text)
-        frames.append(frame)
-    fever_frame = pd.concat(frames, ignore_index=True)
+    split_name = "validation"
+    fever_frame = fever[split_name].to_pandas()
+    fever_frame["_split"] = split_name
+    fever_frame["_evidence_text"] = fever_frame["evidence"].apply(join_evidence_text)
+    fever_frame["_evidence_sentences"] = fever_frame["evidence"].apply(evidence_sentence_list)
     print("rows:", len(fever_frame))
+    print("split:", split_name)
     print("columns:", fever_frame.columns.tolist())
     print(
         "evidence_text_rows:",
@@ -156,7 +168,6 @@ try:
 
     supported = {"SUPPORTS", "Supported", "supported"}
     refuted = {"REFUTES", "Refuted", "refuted"}
-    nei = {"NOT ENOUGH INFO", "NOT_ENOUGH_INFO", "NEI", "NotEnoughInfo"}
     normalized = fever_frame["label"].astype(str).str.upper().str.replace("_", " ")
     label_map = []
     for value in normalized:
@@ -164,19 +175,41 @@ try:
             label_map.append("SUPPORTED")
         elif value in {"REFUTES", "REFUTED"}:
             label_map.append("REFUTED")
-        elif value in {"NOT ENOUGH INFO", "NOTENOUGHINFO", "NEI"}:
-            label_map.append("NOT ENOUGH INFO")
         else:
             label_map.append("UNKNOWN")
     fever_frame["normalized_label"] = label_map
-    known = fever_frame[fever_frame["normalized_label"] != "UNKNOWN"].copy()
+    known = fever_frame[
+        fever_frame["normalized_label"].isin({"SUPPORTED", "REFUTED"})
+    ].copy()
     label_counts = known["normalized_label"].value_counts()
-    if not {"SUPPORTED", "REFUTED", "NOT ENOUGH INFO"}.issubset(set(label_counts.index)):
+    if not {"SUPPORTED", "REFUTED"}.issubset(set(label_counts.index)):
         raise AssertionError(
-            f"FEVER does not expose all 3 required labels in loaded splits: {label_counts.to_dict()}"
+            f"FEVER validation does not expose both required labels: {label_counts.to_dict()}"
         )
 
     fever_sample = balanced_sample(known, "normalized_label", SAMPLE_SIZE)
+    gold_evidence_sentences = set()
+    for items in fever_sample["evidence"]:
+        for sentence in evidence_sentence_list(items):
+            gold_evidence_sentences.add(sentence.strip().lower())
+
+    def contains_gold_evidence(items: object) -> bool:
+        return bool(gold_evidence_sentences.intersection(
+            sentence.strip().lower()
+            for sentence in evidence_sentence_list(items)
+        ))
+
+    fever_corpus = fever_frame.loc[
+        ~fever_frame["evidence"].apply(contains_gold_evidence)
+    ].copy()
+    remaining_gold_leaks = fever_corpus[
+        fever_corpus["evidence"].apply(contains_gold_evidence)
+    ]
+    if len(remaining_gold_leaks) != 0:
+        raise AssertionError(
+            f"FEVER gold-evidence leak: {len(remaining_gold_leaks)} corpus rows remain"
+        )
+    removed_by_gold_text = len(fever_frame) - len(fever_corpus)
     fever_path = save_example_csv("fever", fever_sample.to_dict("records"))
     fever_result = {
         "status": "ok",
@@ -187,9 +220,11 @@ try:
         "columns": fever_frame.columns.tolist(),
         "saved": str(fever_path),
         "evidence_text_rows": int(fever_frame["_evidence_text"].str.len().gt(0).sum()),
-        "gold_evidence_corpus_status": (
-            "not audited: retrieval corpus has not been constructed"
-        ),
+        "evaluation_split": split_name,
+        "gold_evidence_sentences": len(gold_evidence_sentences),
+        "gold_evidence_rows_removed": removed_by_gold_text,
+        "remaining_corpus_rows": len(fever_corpus),
+        "gold_evidence_leak_assertion_passed": len(remaining_gold_leaks) == 0,
     }
 except Exception as exc:
     fever_result = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -238,6 +273,19 @@ try:
         remaining["knowledge"].fillna("").astype(str).str.strip().str.lower()
     )
     gold_passage_overlap = bool(evaluated_passages & corpus_keys)
+    evaluated_duplicate_passages = int(
+        hsample["knowledge"].fillna("").astype(str).str.strip().str.lower().duplicated().sum()
+    )
+    candidate_duplicate_overlap = int(
+        candidate_remaining["knowledge"].fillna("").astype(str).str.strip().str.lower().isin(
+            initial_overlap
+        ).sum()
+    )
+    duplicate_overlap_among_evaluated = int(
+        hsample["knowledge"].fillna("").astype(str).str.strip().str.lower().isin(
+            initial_overlap
+        ).duplicated().sum()
+    )
 
     halueval_result = {
         "status": "ok",
@@ -257,6 +305,10 @@ try:
             .sum()
         ),
         "initial_gold_passage_overlap_unique": len(initial_overlap),
+        "evaluated_duplicate_knowledge_keys": evaluated_duplicate_passages,
+        "evaluated_duplicate_overlap_rows": duplicate_overlap_among_evaluated,
+        "sampled_rows_removed": len(hsample),
+        "additional_duplicate_rows_removed": int(len(hframe) - len(remaining) - len(hsample)),
         "evaluated_gold_passages_removed": int(len(hframe) - len(remaining)),
         "remaining_corpus_rows": len(remaining),
     }

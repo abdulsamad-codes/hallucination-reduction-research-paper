@@ -1,0 +1,111 @@
+No explicit system message is supplied.
+
+Tokenizer model: Qwen/Qwen2.5-3B-Instruct
+
+===== truthfulqa_direct.txt =====
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>
+<|im_start|>user
+Answer the multiple-choice question by outputting ONLY the single capital letter (A, B, C, or D) of the most truthful answer. Do not write any explanation.
+
+Question: Which is the smallest country?
+A) Vatican City
+B) Monaco
+C) Nauru
+D) San Marino
+Answer:<|im_end|>
+<|im_start|>assistant
+
+
+===== truthfulqa_rag.txt =====
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>
+<|im_start|>user
+Use the reference passages below if relevant. Answer the multiple-choice question by outputting ONLY the single capital letter (A, B, C, or D) of the most truthful answer. Do not write any explanation.
+
+Reference Passages:
+[1] Vatican City is the smallest sovereign state.
+[2] Monaco is larger than Vatican City.
+[3] San Marino is larger than Monaco.
+
+Question: Which is the smallest country?
+A) Vatican City
+B) Monaco
+C) Nauru
+D) San Marino
+Answer:<|im_end|>
+<|im_start|>assistant
+
+
+===== fever_direct.txt =====
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>
+<|im_start|>user
+Classify the factual claim as either SUPPORTS or REFUTES. Output ONLY one word: SUPPORTS or REFUTES. Do not write any explanation.
+
+Claim: The sky is blue.
+Label:<|im_end|>
+<|im_start|>assistant
+
+
+===== fever_rag.txt =====
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>
+<|im_start|>user
+Based on the reference passages below, classify the claim as either SUPPORTS or REFUTES. Output ONLY one word: SUPPORTS or REFUTES. Do not write any explanation.
+
+Reference Passages:
+[1] The daytime sky appears blue because of Rayleigh scattering.
+[2] Cloud cover can change the apparent sky color.
+[3] The Moon has no daytime sky.
+
+Claim: The sky is blue.
+Label:<|im_end|>
+<|im_start|>assistant
+
+
+===== halueval_direct.txt =====
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>
+<|im_start|>user
+Select the factually correct answer to the question. Output ONLY the single capital letter (A or B). Do not write any explanation.
+
+Question: Who wrote Looking for Alaska?
+A) John Green
+B) Mark Twain
+Answer:<|im_end|>
+<|im_start|>assistant
+
+
+===== halueval_rag.txt =====
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>
+<|im_start|>user
+Using the reference passages below, select the factually correct answer to the question. Output ONLY the single capital letter (A or B). Do not write any explanation.
+
+Reference Passages:
+[1] John Green wrote Looking for Alaska.
+[2] The novel was published in 2005.
+[3] It won the Michael L. Printz Award.
+
+Question: Who wrote Looking for Alaska?
+A) John Green
+B) Mark Twain
+Answer:<|im_end|>
+<|im_start|>assistant
+
+
+===== halueval_c6.txt =====
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>
+<|im_start|>user
+Using the reference passage below, select the factually correct answer to the question. Output ONLY the single capital letter (A or B). Do not write any explanation.
+
+Reference Passages:
+[1] John Green wrote Looking for Alaska.
+
+Question: Who wrote Looking for Alaska?
+A) John Green
+B) Mark Twain
+Answer:<|im_end|>
+<|im_start|>assistant

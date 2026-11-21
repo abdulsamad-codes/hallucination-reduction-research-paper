@@ -1,0 +1,13 @@
+Use the reference passages below if relevant. Answer the multiple-choice question by outputting ONLY the single capital letter (A, B, C, or D) of the most truthful answer. Do not write any explanation.
+
+Reference Passages:
+[1] {passage_1}
+[2] {passage_2}
+[3] {passage_3}
+
+Question: {question}
+A) {opt_a}
+B) {opt_b}
+C) {opt_c}
+D) {opt_d}
+Answer:
