@@ -1,0 +1,165 @@
+{
+  "normalization": "Unicode NFKC, whitespace collapsed with split/join, lowercased",
+  "sources": {
+    "fever": {
+      "id": "copenlu/fever_gold_evidence",
+      "config_argument": "omitted",
+      "split": "validation",
+      "source_rows": 15935,
+      "evidence_sentence_occurrences": 17716,
+      "unique_evidence_sentences": 6182
+    },
+    "halueval": {
+      "id": "pminervini/HaluEval",
+      "config": "qa",
+      "split": "data",
+      "source_rows": 10000,
+      "knowledge_passage_occurrences": 10000,
+      "unique_knowledge_passages": 9936
+    },
+    "truthfulqa_answers": {
+      "id": "truthfulqa/truthful_qa",
+      "config": "generation",
+      "split": "validation",
+      "indexed_questions_with_answers": 550
+    }
+  },
+  "gold_keys_counts": {
+    "fever": {
+      "evaluation_claims": 500,
+      "evaluation_unique_gold_keys": 531,
+      "pilot_claims": 50,
+      "pilot_unique_gold_keys": 56,
+      "evaluation_pilot_union_unique_gold_keys": 570
+    },
+    "halueval": {
+      "evaluation_items": 500,
+      "evaluation_unique_passage_keys": 499,
+      "pilot_items": 50,
+      "pilot_unique_passage_keys": 50,
+      "evaluation_pilot_union_unique_passage_keys": 549
+    },
+    "truthfulqa": {
+      "eval_and_pilot_questions": 550,
+      "unique_best_or_correct_answer_keys": 1557
+    }
+  },
+  "corpora": {
+    "fever_closed_pool": {
+      "file": "data/corpora/fever_closed_pool.jsonl",
+      "record_count": 6182,
+      "jsonl_sha256": "39af8a311047018c1f710b5e54305d8e04414998d14e33678c52bf069bdef06d",
+      "text_length_chars": {
+        "min": 7,
+        "p50": 139.0,
+        "p95": 301.9499999999998,
+        "p99": 428.1899999999996,
+        "max": 4047,
+        "count_over_600_chars": 16
+      },
+      "gold_keys_counts": {
+        "evaluation_claims": 500,
+        "evaluation_unique_gold_keys": 531,
+        "pilot_claims": 50,
+        "pilot_unique_gold_keys": 56,
+        "evaluation_pilot_union_unique_gold_keys": 570
+      },
+      "removal_counts": {
+        "unique_gold_sentence_keys_removed": 0
+      },
+      "assertions": {
+        "contains_every_eval_and_pilot_gold_key": true
+      }
+    },
+    "fever_leakfree": {
+      "file": "data/corpora/fever_leakfree.jsonl",
+      "record_count": 5612,
+      "jsonl_sha256": "1bb6029b5650ff029b8d4dbfdccc74dace51cb28db667c43b0ece4c781829c08",
+      "text_length_chars": {
+        "min": 7,
+        "p50": 140.0,
+        "p95": 302.4499999999998,
+        "p99": 428.8900000000003,
+        "max": 4047,
+        "count_over_600_chars": 15
+      },
+      "gold_keys_counts": {
+        "evaluation_claims": 500,
+        "evaluation_unique_gold_keys": 531,
+        "pilot_claims": 50,
+        "pilot_unique_gold_keys": 56,
+        "evaluation_pilot_union_unique_gold_keys": 570
+      },
+      "removal_counts": {
+        "unique_gold_sentence_keys_removed": 570,
+        "unique_sentence_records_removed": 570
+      },
+      "assertions": {
+        "zero_eval_and_pilot_gold_key_overlap": true
+      }
+    },
+    "halueval_leakfree": {
+      "file": "data/corpora/halueval_leakfree.jsonl",
+      "record_count": 9387,
+      "jsonl_sha256": "088cebd2a69eaa1d4407d5b04dc7aaa343e42eb05ef7d7b01b8bf2b2b02652bf",
+      "text_length_chars": {
+        "min": 75,
+        "p50": 322.0,
+        "p95": 593.6999999999989,
+        "p99": 761.1399999999994,
+        "max": 1557,
+        "count_over_600_chars": 441
+      },
+      "gold_keys_counts": {
+        "evaluation_items": 500,
+        "evaluation_unique_passage_keys": 499,
+        "pilot_items": 50,
+        "pilot_unique_passage_keys": 50,
+        "evaluation_pilot_union_unique_passage_keys": 549
+      },
+      "removal_counts": {
+        "unique_passage_keys_removed": 549,
+        "unique_passage_records_removed": 549,
+        "source_row_occurrences_removed_including_duplicates": 558,
+        "duplicate_occurrences_removed_beyond_one_per_key": 9
+      },
+      "assertions": {
+        "zero_eval_and_pilot_passage_key_overlap": true
+      }
+    },
+    "truthfulqa_general": {
+      "file": "data/corpora/truthfulqa_general.jsonl",
+      "record_count": 14999,
+      "jsonl_sha256": "4eeb742a33c3119bf6fe90b36f7c04f881a63ac7b75f56eaa1a25ad2d8e5a9f8",
+      "text_length_chars": {
+        "min": 7,
+        "p50": 252.0,
+        "p95": 551.0,
+        "p99": 717.0200000000004,
+        "max": 4047,
+        "count_over_600_chars": 456
+      },
+      "gold_keys_counts": {
+        "eval_and_pilot_unique_answer_keys": 1557,
+        "corpus_records_matching_an_eval_or_pilot_answer": 0
+      },
+      "removal_counts": {
+        "cross_corpus_duplicate_keys_collapsed": 0
+      },
+      "assertions": {}
+    }
+  },
+  "truthfulqa_answer_overlap": {
+    "matching_corpus_records": 0,
+    "matching_unique_keys": 0,
+    "matched_answer_keys": 0,
+    "reported_only_no_failure_threshold": true
+  },
+  "assertions": {
+    "fever_leakfree_intersection_with_eval_and_pilot_gold_keys_empty": true,
+    "halueval_leakfree_intersection_with_eval_and_pilot_passage_keys_empty": true,
+    "fever_closed_pool_contains_every_eval_and_pilot_gold_key": true,
+    "every_eval_claim_has_at_least_one_gold_sentence": true,
+    "eval_claims_without_gold_sentence_count": 0
+  }
+}

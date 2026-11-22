@@ -46,11 +46,7 @@ are:
   remote code trust; the `evidence` field must contain evidence text.
 - HaluEval: `pminervini/HaluEval`, `qa`.
 
-For FEVER, gold evidence text must be removed from the retrieval corpus before
-retrieval evaluation, and evidence recall@3 must be computed from the text
-field. For HaluEval, every evaluated knowledge passage and every duplicate
-occurrence must be excluded from the retrieval corpus. The final corpus must
-pass the leak assertion.
+Retrieval corpora. Every corpus is a set of unique text units deduplicated by normalized text (NFKC, whitespace collapsed, lowercased) and is persisted before any run. FEVER: units are the unique evidence sentences of the validation split of copenlu/fever_gold_evidence. The primary FEVER corpus (conditions C4/C5) is this pool minus every gold evidence sentence of the evaluation and pilot claims, removed by normalized exact text. Because the gold evidence is absent by construction, evidence recall is zero in this corpus and is not reported for it; C4/C5 on FEVER measure the effect of retrieved non-gold context. A secondary closed-corpus diagnostic uses the full pool (gold included) and is used only to report evidence recall@3 for TF-IDF and BM25; it is labelled a diagnostic and no leak-free accuracy claim rests on it. HaluEval: units are the unique knowledge passages of the qa configuration, minus every evaluated and pilot knowledge passage including every duplicate occurrence. TruthfulQA has no gold passages: its retrieval corpus is the deduplicated union of the leak-free FEVER and HaluEval corpora, a cross-domain, non-answer-bearing context, and this is stated as a limitation. Each leak-free corpus must pass its zero-leak assertion, recorded in results/pilot/corpus_audit.json.
 
 ## Reproducibility gates
 
