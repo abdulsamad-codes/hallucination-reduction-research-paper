@@ -17,3 +17,9 @@ logs/
 !.env.example
 *.token
 *.secret
+literature/
+WORKSPACE.md
+models/
+data/*
+!data/eval_indices.json
+!data/pilot_indices.json
