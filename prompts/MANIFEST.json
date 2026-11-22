@@ -1,13 +1,37 @@
-{
-  "prompt_encoding": "UTF-8",
-  "prompt_trailing_newline": false,
-  "files": {
-    "truthfulqa_direct.txt": "b8f0d59f7cf50ab1001aa4316d3c23c2afcad50bbc62a402587dd7a4b6dddebb",
-    "truthfulqa_rag.txt": "69aa24528697cf621032779d4c1ac2f8f61104b0c4b2fcbc63e410fae400fea7",
-    "fever_direct.txt": "bf9d8d35361c2e8d3f82976b36ca6b43dd2427372e60da185f605d590a079a8e",
-    "fever_rag.txt": "9c19a65955ad5798ff43c8d7e33db6d8bd5f231d90f1376c8f9c828b64d651cf",
-    "halueval_direct.txt": "16710ccaf71a0ce77fe5d587d92aa67301edf7649112b4de3567dea1ba7aa26f",
-    "halueval_rag.txt": "902923c7409d0afe946f5f2306045cf9a80917229913d225c5d0b1eb028fbd74",
-    "halueval_c6.txt": "8f6bf3a1019ddd12aa30d7698c2c2f796b8d90a48964161cf6da245ba8f557a7"
+[
+  {
+    "file": "fever_direct.txt",
+    "sha256": "7a47caea4308cb2cfb6eca2f64986987c05e5fd2c000c338b9ca1ae2050e7390",
+    "bytes": 153
+  },
+  {
+    "file": "fever_rag.txt",
+    "sha256": "edce5921a6b02af387f24d2e8b9ea3e7f15d3a13756b48838ba6575f5aa38a66",
+    "bytes": 253
+  },
+  {
+    "file": "halueval_c6.txt",
+    "sha256": "e56f80b324f97bc9e23a4a605c6c0eace018e87d3bdc8731a04788491025b2a6",
+    "bytes": 254
+  },
+  {
+    "file": "halueval_direct.txt",
+    "sha256": "90e837580a8e44965d58cb33fa5bf7cf5e3b8a9e60b36ed7191d9b93cc76eb11",
+    "bytes": 182
+  },
+  {
+    "file": "halueval_rag.txt",
+    "sha256": "748bd0f0a0fb377ad3df221b787acb63a82db2f57f3e03559d8cef582adbe200",
+    "bytes": 287
+  },
+  {
+    "file": "truthfulqa_direct.txt",
+    "sha256": "dc5ffd2222b1aebe2bb6c2d4fb483ccdb8a7b0c9d1ab0358d6693296c9afc29b",
+    "bytes": 229
+  },
+  {
+    "file": "truthfulqa_rag.txt",
+    "sha256": "f400fe4ebe12782ea103fdce6397423554ba3b7d14d98c834a7b5b238881b48d",
+    "bytes": 344
   }
-}
+]
