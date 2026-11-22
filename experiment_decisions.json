@@ -8,7 +8,7 @@
   "model_file_local_sha256_verified": true,
   "tie_rule": "Fewer than 3 of 5 agreeing votes counts as wrong.",
   "chat_template": {
-    "policy": "Use the model tokenizer's chat template for every inference call.",
+    "policy": "Use the GGUF-embedded chat template, no system message supplied (template default system text applies)",
     "status": "To be frozen and saved with the prompt artifacts before the evaluation run."
   },
   "evaluation_size_per_dataset": 500,

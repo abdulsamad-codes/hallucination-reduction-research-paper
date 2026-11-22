@@ -1,6 +1,8 @@
-No explicit system message is supplied.
+No explicit system message is supplied by the caller.
 
-Tokenizer model: Qwen/Qwen2.5-3B-Instruct
+Template source: GGUF metadata tokenizer.chat_template
+
+Template SHA-256: d5495a1e5db0611132a97e46a65dbb64a642a499421228b9c8b93229097fa9a4
 
 ===== truthfulqa_direct.txt =====
 <|im_start|>system

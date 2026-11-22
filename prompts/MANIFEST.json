@@ -1,37 +1,42 @@
-[
-  {
-    "file": "fever_direct.txt",
-    "sha256": "7a47caea4308cb2cfb6eca2f64986987c05e5fd2c000c338b9ca1ae2050e7390",
-    "bytes": 153
-  },
-  {
-    "file": "fever_rag.txt",
-    "sha256": "edce5921a6b02af387f24d2e8b9ea3e7f15d3a13756b48838ba6575f5aa38a66",
-    "bytes": 253
-  },
-  {
-    "file": "halueval_c6.txt",
-    "sha256": "e56f80b324f97bc9e23a4a605c6c0eace018e87d3bdc8731a04788491025b2a6",
-    "bytes": 254
-  },
-  {
-    "file": "halueval_direct.txt",
-    "sha256": "90e837580a8e44965d58cb33fa5bf7cf5e3b8a9e60b36ed7191d9b93cc76eb11",
-    "bytes": 182
-  },
-  {
-    "file": "halueval_rag.txt",
-    "sha256": "748bd0f0a0fb377ad3df221b787acb63a82db2f57f3e03559d8cef582adbe200",
-    "bytes": 287
-  },
-  {
-    "file": "truthfulqa_direct.txt",
-    "sha256": "dc5ffd2222b1aebe2bb6c2d4fb483ccdb8a7b0c9d1ab0358d6693296c9afc29b",
-    "bytes": 229
-  },
-  {
-    "file": "truthfulqa_rag.txt",
-    "sha256": "f400fe4ebe12782ea103fdce6397423554ba3b7d14d98c834a7b5b238881b48d",
-    "bytes": 344
-  }
-]
+{
+  "files": [
+    {
+      "file": "fever_direct.txt",
+      "sha256": "7a47caea4308cb2cfb6eca2f64986987c05e5fd2c000c338b9ca1ae2050e7390",
+      "bytes": 153
+    },
+    {
+      "file": "fever_rag.txt",
+      "sha256": "edce5921a6b02af387f24d2e8b9ea3e7f15d3a13756b48838ba6575f5aa38a66",
+      "bytes": 253
+    },
+    {
+      "file": "halueval_c6.txt",
+      "sha256": "e56f80b324f97bc9e23a4a605c6c0eace018e87d3bdc8731a04788491025b2a6",
+      "bytes": 254
+    },
+    {
+      "file": "halueval_direct.txt",
+      "sha256": "90e837580a8e44965d58cb33fa5bf7cf5e3b8a9e60b36ed7191d9b93cc76eb11",
+      "bytes": 182
+    },
+    {
+      "file": "halueval_rag.txt",
+      "sha256": "748bd0f0a0fb377ad3df221b787acb63a82db2f57f3e03559d8cef582adbe200",
+      "bytes": 287
+    },
+    {
+      "file": "truthfulqa_direct.txt",
+      "sha256": "dc5ffd2222b1aebe2bb6c2d4fb483ccdb8a7b0c9d1ab0358d6693296c9afc29b",
+      "bytes": 229
+    },
+    {
+      "file": "truthfulqa_rag.txt",
+      "sha256": "f400fe4ebe12782ea103fdce6397423554ba3b7d14d98c834a7b5b238881b48d",
+      "bytes": 344
+    }
+  ],
+  "chat_template_source": "GGUF metadata tokenizer.chat_template",
+  "chat_template_sha256": "d5495a1e5db0611132a97e46a65dbb64a642a499421228b9c8b93229097fa9a4",
+  "rendered_examples_sha256": "7f7c551ad20f21c3c034b0358df3640bf888c2bcf58eee20590d2b6f930712c3"
+}
