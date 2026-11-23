@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import random
 import re
 import time
@@ -196,8 +197,14 @@ def prompt_name(dataset: str, condition: str) -> str:
 def _chat_template() -> str:
     """Read the exact chat template string from local GGUF metadata on demand."""
     from gguf import GGUFReader
-    model = ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf"
-    return GGUFReader(str(model), "r").fields["tokenizer.chat_template"].contents()
+    model = Path(os.environ.get("HR_MODEL_PATH", ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf"))
+    template = GGUFReader(str(model), "r").fields["tokenizer.chat_template"].contents()
+    manifest = json.loads((ROOT / "prompts/MANIFEST.json").read_text(encoding="utf-8"))
+    expected = manifest.get("chat_template_sha256")
+    actual = sha256_bytes(template.encode("utf-8"))
+    if actual != expected:
+        raise ValueError(f"GGUF chat-template hash mismatch: expected {expected}, got {actual}")
+    return template
 
 
 def build_prompt(dataset: str, condition: str, item: dict[str, Any], passages: list[dict[str, Any]] | None = None) -> tuple[str, str]:
@@ -264,23 +271,34 @@ class FakeBackend:
 
     def generate(self, rendered_prompt: str, temperature: float, top_p: float,
                  top_k: int, max_tokens: int, seed: int) -> tuple[str, int, int, float]:
-        start = time.perf_counter()
         if self.calls >= len(self.outputs):
             raise IndexError("FakeBackend has no more scripted outputs")
         output = self.outputs[self.calls]
         self.calls += 1
-        return output, 0, 0, (time.perf_counter() - start) * 1000
+        return output, 0, 0, 0.0
 
 
 class LlamaCppBackend:
     """Load a local GGUF lazily and generate from the already-rendered token list."""
-    def __init__(self, model_path: str | Path = ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf"):
+    def __init__(self, model_path: str | Path = ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf",
+                 n_gpu_layers: int = -1, n_threads: int | None = None):
         from llama_cpp import Llama
-        self.llm = Llama(model_path=str(model_path), n_ctx=2048, verbose=False)
+        options = {"model_path": str(model_path), "n_ctx": 2048,
+                   "n_gpu_layers": n_gpu_layers, "verbose": False}
+        if n_threads is not None:
+            options["n_threads"] = n_threads
+        self.llm = Llama(**options)
+
+    def reset(self) -> None:
+        """Clear the model's KV cache before an independent generation."""
+        self.llm.reset()
 
     def generate(self, rendered_prompt: str, temperature: float, top_p: float,
                  top_k: int, max_tokens: int, seed: int) -> tuple[str, int, int, float]:
+        self.llm.reset()
         tokens = self.llm.tokenize(rendered_prompt.encode("utf-8"), add_bos=False, special=True)
+        if len(tokens) + 16 > 2048:
+            raise AssertionError(f"Prompt token budget exceeded before generation: {len(tokens)} + 16 > 2048")
         if self.llm.detokenize(tokens).decode("utf-8") != rendered_prompt:
             raise AssertionError("Rendered prompt token round-trip changed the prompt")
         started = time.perf_counter()
@@ -317,7 +335,7 @@ class JsonlResultWriter:
     def write(self, row: dict[str, Any]) -> bool:
         """Append a new key once, flush immediately, and report whether it was added."""
         required = {"dataset", "condition", "identity_sha256", "sample_index", "rendered_prompt_sha256",
-                    "retrieved", "truncated", "raw_output", "parsed_label", "correct", "gold",
+                    "rendered_prompt", "retrieved", "truncated", "raw_output", "parsed_label", "correct", "gold",
                     "prompt_tokens", "completion_tokens", "latency_ms"}
         missing = required - row.keys()
         if missing:

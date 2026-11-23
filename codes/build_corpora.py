@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import unicodedata
@@ -149,7 +150,7 @@ def corpus_audit_entry(
     }
 
 
-def main() -> None:
+def main(audit_out: Path | None = None) -> None:
     eval_path = DATA_DIR / "eval_indices.json"
     pilot_path = DATA_DIR / "pilot_indices.json"
     fever_eval_idx = load_index_section(eval_path, "fever")
@@ -462,8 +463,9 @@ def main() -> None:
             "eval_claims_without_gold_sentence_count": eval_claims_without_gold,
         },
     }
-    RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RESULTS_PATH.write_text(
+    audit_path = audit_out or RESULTS_PATH
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(
         json.dumps(audit, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
         newline="",
@@ -474,4 +476,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Build and audit the frozen retrieval corpora.")
+    parser.add_argument("--audit-out", type=Path, default=None,
+                        help="Write the audit JSON here instead of results/pilot/corpus_audit.json")
+    main(parser.parse_args().audit_out)

@@ -1,0 +1,195 @@
+"""Write the fixed-output, fail-fast Kaggle pilot notebook as nbformat 4 JSON."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "kaggle" / "pilot_notebook.ipynb"
+
+CELL_SOURCES = [
+    """# Cell 1: Report the Kaggle GPU, CPU, and Python runtime.
+import subprocess, sys
+def checked(command):
+    result = subprocess.run(command, text=True, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(f\"{command} failed ({result.returncode}): {result.stderr}\")
+    return result.stdout
+print(checked([\"nvidia-smi\"]))
+print(\"\\n\".join(checked([\"lscpu\"]).splitlines()[:20]))
+print(sys.version)
+""",
+    """# Cell 2: Find and unpack the repository bundle, then identify its commit.
+from pathlib import Path
+from zipfile import ZipFile
+import shutil
+bundles = sorted(Path(\"/kaggle/input\").glob(\"**/hr_repo.zip\"))
+if not bundles:
+    raise FileNotFoundError(\"hr_repo.zip was not found under /kaggle/input\")
+repo = Path(\"/kaggle/working/repo\")
+if repo.exists():
+    shutil.rmtree(repo)
+repo.mkdir(parents=True)
+with ZipFile(bundles[0]) as archive:
+    archive.extractall(repo)
+print((repo / \"REPO_COMMIT.txt\").read_text(encoding=\"utf-8\").strip())
+""",
+    """# Cell 3: Install Kaggle dependencies and a CUDA-enabled llama.cpp backend.
+import os, subprocess, sys
+def checked(command, env=None):
+    result = subprocess.run(command, text=True, capture_output=True, env=env)
+    if result.returncode:
+        raise RuntimeError(f\"{command} failed ({result.returncode}): {result.stderr}\")
+    return result.stdout
+repo = Path(\"/kaggle/working/repo\")
+requirements = (repo / \"requirements-kaggle.txt\").read_text(encoding=\"utf-8\").splitlines()
+base_requirements = [line for line in requirements if not line.strip().lower().startswith(\"llama-cpp-python\")]
+if not any(line.strip().lower().startswith(\"llama-cpp-python\") for line in requirements):
+    raise AssertionError(\"requirements-kaggle.txt must declare llama-cpp-python\")
+base_file = Path(\"/kaggle/working/requirements-kaggle-no-llama.txt\")
+base_file.write_text(\"\\n\".join(base_requirements) + \"\\n\", encoding=\"utf-8\")
+checked([sys.executable, \"-m\", \"pip\", \"install\", \"-r\", str(base_file)])
+wheel_index = \"https://abetlen.github.io/llama-cpp-python/whl/cu124\"
+wheel = subprocess.run([sys.executable, \"-m\", \"pip\", \"install\", \"llama-cpp-python\", \"--extra-index-url\", wheel_index], text=True, capture_output=True)
+if wheel.returncode:
+    build_env = os.environ.copy()
+    build_env[\"CMAKE_ARGS\"] = \"-DGGML_CUDA=on\"
+    checked([sys.executable, \"-m\", \"pip\", \"install\", \"--no-cache-dir\", \"llama-cpp-python\"], env=build_env)
+import llama_cpp
+print(llama_cpp.__version__)
+print(llama_cpp.llama_supports_gpu_offload())
+""",
+    """# Cell 4: Download the frozen GGUF file and check its manifest SHA-256.
+import hashlib, json, os
+from huggingface_hub import hf_hub_download
+repo = Path(\"/kaggle/working/repo\")
+decision = json.loads((repo / \"experiment_decisions.json\").read_text(encoding=\"utf-8\"))
+model_dir = Path(\"/kaggle/working/models\")
+model_dir.mkdir(parents=True, exist_ok=True)
+model = Path(hf_hub_download(repo_id=decision[\"model_repository\"], filename=decision[\"model_file\"], local_dir=model_dir))
+digest = hashlib.sha256()
+with model.open(\"rb\") as stream:
+    for block in iter(lambda: stream.read(8 * 1024 * 1024), b\"\"):
+        digest.update(block)
+actual = digest.hexdigest()
+assert actual.lower() == decision[\"model_file_sha256\"].lower(), f\"GGUF SHA mismatch: {actual}\"
+os.environ[\"HR_MODEL_PATH\"] = str(model)
+print(model, actual)
+""",
+    """# Cell 5: Rebuild corpora to a separate audit and compare all corpus hashes.
+import json, subprocess, sys
+repo = Path(\"/kaggle/working/repo\")
+audit_out = Path(\"/kaggle/working/corpus_audit_kaggle.json\")
+result = subprocess.run([sys.executable, \"codes/build_corpora.py\", \"--audit-out\", str(audit_out)], cwd=repo, text=True, capture_output=True)
+if result.returncode:
+    raise RuntimeError(result.stdout + result.stderr)
+committed = json.loads((repo / \"results/pilot/corpus_audit.json\").read_text(encoding=\"utf-8\"))
+rebuilt = json.loads(audit_out.read_text(encoding=\"utf-8\"))
+for name in (\"fever_closed_pool\", \"fever_leakfree\", \"halueval_leakfree\", \"truthfulqa_general\"):
+    old = committed[\"corpora\"][name][\"jsonl_sha256\"]
+    new = rebuilt[\"corpora\"][name][\"jsonl_sha256\"]
+    print(name, old, new)
+    assert old == new, f\"Corpus hash mismatch for {name}\"
+""",
+    """# Cell 6: Run the complete unit suite before any pilot generation.
+import subprocess, sys
+repo = Path(\"/kaggle/working/repo\")
+result = subprocess.run([sys.executable, \"-m\", \"unittest\", \"discover\", \"-s\", \"tests\", \"-v\"], cwd=repo, text=True, capture_output=True)
+print(result.stdout)
+print(result.stderr)
+if result.returncode:
+    raise RuntimeError(f\"unit tests failed with exit code {result.returncode}\")
+""",
+    """# Cell 7: Run the complete saved pilot with the llama backend.
+import subprocess, sys
+repo = Path(\"/kaggle/working/repo\")
+raw = Path(\"/kaggle/working/pilot_run/raw.jsonl\")
+command = [sys.executable, \"codes/run_eval.py\", \"--split\", \"pilot\", \"--dataset\", \"all\", \"--model-path\", \"/kaggle/working/models/qwen2.5-3b-instruct-q4_k_m.gguf\", \"--out\", str(raw), \"--backend\", \"llama\"]
+result = subprocess.run(command, cwd=repo, text=True, capture_output=True)
+print(result.stdout)
+print(result.stderr)
+if result.returncode:
+    raise RuntimeError(f\"pilot command failed with exit code {result.returncode}\")
+""",
+    """# Cell 8: Compare forward and reverse C1 order using one model instance and process.
+import json, sys
+repo = Path(\"/kaggle/working/repo\")
+sys.path.insert(0, str(repo))
+from codes import hr_core, run_eval
+model = Path(\"/kaggle/working/models/qwen2.5-3b-instruct-q4_k_m.gguf\")
+run_eval.model_metadata(model)  # Verify bytes before loading the model.
+backend = hr_core.LlamaCppBackend(model, n_gpu_layers=-1)
+forward_path = Path(\"/kaggle/working/pilot_run/repro_forward.jsonl\")
+reverse_path = Path(\"/kaggle/working/pilot_run/repro_reverse.jsonl\")
+common = dict(split=\"pilot\", datasets=run_eval.DATASETS, conditions=[\"C1\"], model_path=model, backend_name=\"llama\", limit=20, backend=backend)
+run_eval.run_experiment(out_path=forward_path, reverse=False, **common)
+run_eval.run_experiment(out_path=reverse_path, reverse=True, **common)
+def read(path):
+    return [json.loads(line) for line in path.read_text(encoding=\"utf-8\").splitlines()]
+forward = {(row[\"dataset\"], row[\"identity_sha256\"]): row[\"raw_output\"] for row in read(forward_path)}
+reverse = {(row[\"dataset\"], row[\"identity_sha256\"]): row[\"raw_output\"] for row in read(reverse_path)}
+assert forward == reverse, \"same-process reverse-order C1 outputs changed\"
+meta_path = Path(str(reverse_path) + \".meta.json\")
+meta = json.loads(meta_path.read_text(encoding=\"utf-8\"))
+meta[\"same_process_forward_reverse\"] = {\"pass\": True, \"compared_items\": len(forward), \"identical_outputs\": len(forward)}
+meta_path.write_text(json.dumps(meta, indent=2) + \"\\n\", encoding=\"utf-8\")
+print(\"G3 same-process forward/reverse: PASS\", len(forward))
+""",
+    """# Cell 9: Check the first twenty C1 items in a fresh Python/model process.
+import subprocess, sys
+repo = Path(\"/kaggle/working/repo\")
+fresh = Path(\"/kaggle/working/pilot_run/repro_fresh.jsonl\")
+command = [sys.executable, \"codes/run_eval.py\", \"--split\", \"pilot\", \"--dataset\", \"all\", \"--conditions\", \"C1\", \"--limit\", \"20\", \"--model-path\", \"/kaggle/working/models/qwen2.5-3b-instruct-q4_k_m.gguf\", \"--out\", str(fresh), \"--backend\", \"llama\"]
+result = subprocess.run(command, cwd=repo, text=True, capture_output=True)
+print(result.stdout)
+print(result.stderr)
+if result.returncode:
+    raise RuntimeError(f\"fresh-process reproducibility run failed with exit code {result.returncode}\")
+""",
+    """# Cell 10: Rerun the exact pilot command and preserve its zero-call log.
+import subprocess, sys
+repo = Path(\"/kaggle/working/repo\")
+raw = Path(\"/kaggle/working/pilot_run/raw.jsonl\")
+log_path = Path(\"/kaggle/working/pilot_run/resume_log.txt\")
+command = [sys.executable, \"codes/run_eval.py\", \"--split\", \"pilot\", \"--dataset\", \"all\", \"--model-path\", \"/kaggle/working/models/qwen2.5-3b-instruct-q4_k_m.gguf\", \"--out\", str(raw), \"--backend\", \"llama\"]
+result = subprocess.run(command, cwd=repo, text=True, capture_output=True)
+log_path.write_text(result.stdout + result.stderr, encoding=\"utf-8\")
+if result.returncode:
+    raise RuntimeError(f\"resume command failed with exit code {result.returncode}: {result.stderr}\")
+assert \"new calls: 0\" in result.stdout, result.stdout
+print(log_path.read_text(encoding=\"utf-8\"))
+""",
+    """# Cell 11: Print the full report and archive every pilot artifact.
+import shutil, subprocess, sys
+repo = Path(\"/kaggle/working/repo\")
+run_dir = Path(\"/kaggle/working/pilot_run\")
+command = [sys.executable, \"codes/pilot_report.py\", str(run_dir / \"raw.jsonl\"), \"--repro-reverse\", str(run_dir / \"repro_reverse.jsonl\"), \"--repro-fresh\", str(run_dir / \"repro_fresh.jsonl\"), \"--resume-log\", str(run_dir / \"resume_log.txt\"), \"--out\", str(run_dir / \"pilot_report.json\")]
+result = subprocess.run(command, cwd=repo, text=True, capture_output=True)
+print(result.stdout)
+print(result.stderr)
+if result.returncode:
+    raise RuntimeError(f\"pilot report failed with exit code {result.returncode}\")
+archive = shutil.make_archive(\"/kaggle/working/pilot_run\", \"zip\", root_dir=run_dir)
+print(archive)
+""",
+]
+
+
+def make_notebook() -> Path:
+    """Create an nbformat 4 notebook with code cells and no saved outputs."""
+    notebook = {
+        "cells": [{"cell_type": "code", "execution_count": None, "metadata": {},
+                   "outputs": [], "source": source.splitlines(keepends=True)}
+                  for source in CELL_SOURCES],
+        "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+                     "language_info": {"name": "python", "version": "3"}},
+        "nbformat": 4, "nbformat_minor": 5,
+    }
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(json.dumps(notebook, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(OUTPUT)
+    return OUTPUT
+
+
+if __name__ == "__main__":
+    make_notebook()

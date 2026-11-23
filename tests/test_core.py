@@ -113,7 +113,7 @@ class CoreTests(unittest.TestCase):
     def test_resumable_writer(self):
         """Skip keys found in a previous JSONL file and append new keys once."""
         row = {"dataset": "fever", "condition": "C1", "identity_sha256": "id", "sample_index": 0,
-               "rendered_prompt_sha256": "hash", "retrieved": [], "truncated": [], "raw_output": "SUPPORTS",
+               "rendered_prompt": "prompt", "rendered_prompt_sha256": "hash", "retrieved": [], "truncated": [], "raw_output": "SUPPORTS",
                "parsed_label": "SUPPORTS", "correct": True, "gold": "SUPPORTS", "prompt_tokens": 5,
                "completion_tokens": 1, "latency_ms": 1.0}
         with tempfile.TemporaryDirectory() as temp:

@@ -22,3 +22,4 @@ WORKSPACE.md
 models/
 !data/eval_indices.json
 !data/pilot_indices.json
+dist/
