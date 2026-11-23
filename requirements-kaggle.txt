@@ -1,0 +1,7 @@
+llama-cpp-python
+gguf
+jinja2
+scikit-learn
+datasets<4
+pandas
+pyarrow

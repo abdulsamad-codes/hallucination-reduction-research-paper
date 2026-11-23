@@ -3,3 +3,4 @@ pandas
 pyarrow
 transformers
 jinja2
+scikit-learn

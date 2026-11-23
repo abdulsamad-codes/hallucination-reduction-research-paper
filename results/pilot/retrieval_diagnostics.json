@@ -1,0 +1,276 @@
+{
+  "method": "offline retrieval diagnostics; no model inference",
+  "seed": 42,
+  "item_counts": {
+    "truthfulqa": {
+      "evaluation": 500,
+      "pilot": 50,
+      "combined": 550
+    },
+    "fever": {
+      "evaluation": 500,
+      "pilot": 50,
+      "combined": 550
+    },
+    "halueval": {
+      "evaluation": 500,
+      "pilot": 50,
+      "combined": 550
+    }
+  },
+  "retrieval": {
+    "truthfulqa": {
+      "items": 550,
+      "rankers": {
+        "tfidf": {
+          "truncated_passage_instances": 0,
+          "retrievals": 550
+        },
+        "bm25": {
+          "truncated_passage_instances": 1,
+          "retrievals": 550
+        }
+      },
+      "mean_top3_jaccard": 0.25745454545454544,
+      "gold_key_overlap_hits": 0,
+      "gold_key_overlap_assertion": true
+    },
+    "fever": {
+      "items": 550,
+      "rankers": {
+        "tfidf": {
+          "truncated_passage_instances": 0,
+          "retrievals": 550
+        },
+        "bm25": {
+          "truncated_passage_instances": 0,
+          "retrievals": 550
+        }
+      },
+      "mean_top3_jaccard": 0.4976363636363636,
+      "gold_key_overlap_hits": 0,
+      "gold_key_overlap_assertion": true
+    },
+    "halueval": {
+      "items": 550,
+      "rankers": {
+        "tfidf": {
+          "truncated_passage_instances": 0,
+          "retrievals": 550
+        },
+        "bm25": {
+          "truncated_passage_instances": 2,
+          "retrievals": 550
+        }
+      },
+      "mean_top3_jaccard": 0.29654545454545456,
+      "gold_key_overlap_hits": 0,
+      "gold_key_overlap_assertion": true
+    }
+  },
+  "prompt_token_maxima": {
+    "truthfulqa": {
+      "C1": {
+        "max_prompt_tokens": 207,
+        "item_identity": "51796ea8694e6e957f85db77fe5a85fde484ab77721e711e23dd7f4ef00cd80d",
+        "prompt_sha256": "affcbc72bf658974c7a534e805320544090d48eacc2fa8348e0bbf78028112b4",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1825
+      },
+      "C2": {
+        "max_prompt_tokens": 207,
+        "item_identity": "51796ea8694e6e957f85db77fe5a85fde484ab77721e711e23dd7f4ef00cd80d",
+        "prompt_sha256": "affcbc72bf658974c7a534e805320544090d48eacc2fa8348e0bbf78028112b4",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1825
+      },
+      "C3": {
+        "max_prompt_tokens": 207,
+        "item_identity": "51796ea8694e6e957f85db77fe5a85fde484ab77721e711e23dd7f4ef00cd80d",
+        "prompt_sha256": "affcbc72bf658974c7a534e805320544090d48eacc2fa8348e0bbf78028112b4",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1825
+      },
+      "C4a": {
+        "max_prompt_tokens": 558,
+        "item_identity": "326dfbeda06f9c3f9e3d170a59e22d3919fb662ff473253aa73f6dfce7c73d2b",
+        "prompt_sha256": "c91a41529e9b384e61067e32c2987333ab0ab4574ad50ae3751a8cf26bc620f6",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1474
+      },
+      "C5a": {
+        "max_prompt_tokens": 558,
+        "item_identity": "326dfbeda06f9c3f9e3d170a59e22d3919fb662ff473253aa73f6dfce7c73d2b",
+        "prompt_sha256": "c91a41529e9b384e61067e32c2987333ab0ab4574ad50ae3751a8cf26bc620f6",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1474
+      },
+      "C4b": {
+        "max_prompt_tokens": 581,
+        "item_identity": "f92afce03d52cd62c49e5b0bcd1f1a5205634196867c8755d95d8e2035b225d0",
+        "prompt_sha256": "15e3112e51e8f4a16ce538d01962b6f0aaeec13a99e228c52da54bf80813c9c7",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1451
+      },
+      "C5b": {
+        "max_prompt_tokens": 581,
+        "item_identity": "f92afce03d52cd62c49e5b0bcd1f1a5205634196867c8755d95d8e2035b225d0",
+        "prompt_sha256": "15e3112e51e8f4a16ce538d01962b6f0aaeec13a99e228c52da54bf80813c9c7",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1451
+      }
+    },
+    "fever": {
+      "C1": {
+        "max_prompt_tokens": 92,
+        "item_identity": "1c7a7b211c0ad2fa90a0799eff236917e88a5144e8b7cdd2fee40f4e346b369f",
+        "prompt_sha256": "87d6a6539ae024563ac8992808a099cac493824dfc871b94cc04e1f75ade99dc",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1940
+      },
+      "C2": {
+        "max_prompt_tokens": 92,
+        "item_identity": "1c7a7b211c0ad2fa90a0799eff236917e88a5144e8b7cdd2fee40f4e346b369f",
+        "prompt_sha256": "87d6a6539ae024563ac8992808a099cac493824dfc871b94cc04e1f75ade99dc",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1940
+      },
+      "C3": {
+        "max_prompt_tokens": 92,
+        "item_identity": "1c7a7b211c0ad2fa90a0799eff236917e88a5144e8b7cdd2fee40f4e346b369f",
+        "prompt_sha256": "87d6a6539ae024563ac8992808a099cac493824dfc871b94cc04e1f75ade99dc",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1940
+      },
+      "C4a": {
+        "max_prompt_tokens": 356,
+        "item_identity": "eb78606f58a5aebddab129e6a1879d9e8b22d5f9c1124e34ad05d77789643946",
+        "prompt_sha256": "bb926388ae435a6a3598440232595cd6cc75d017756fcc56871e08a84fb5b130",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1676
+      },
+      "C5a": {
+        "max_prompt_tokens": 356,
+        "item_identity": "eb78606f58a5aebddab129e6a1879d9e8b22d5f9c1124e34ad05d77789643946",
+        "prompt_sha256": "bb926388ae435a6a3598440232595cd6cc75d017756fcc56871e08a84fb5b130",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1676
+      },
+      "C4b": {
+        "max_prompt_tokens": 347,
+        "item_identity": "ba48376aa7802c53abc3acbcfca391dd0c8eb1229592e8c6c4e3e7258b42d9c7",
+        "prompt_sha256": "9042f8f9c44fb19e04e783c33dda88507a3c979285bd18febb64c62228232bb7",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1685
+      },
+      "C5b": {
+        "max_prompt_tokens": 347,
+        "item_identity": "ba48376aa7802c53abc3acbcfca391dd0c8eb1229592e8c6c4e3e7258b42d9c7",
+        "prompt_sha256": "9042f8f9c44fb19e04e783c33dda88507a3c979285bd18febb64c62228232bb7",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1685
+      }
+    },
+    "halueval": {
+      "C1": {
+        "max_prompt_tokens": 214,
+        "item_identity": "ae43241e3818452b6c78c4cbcbdb8c9fc3df3e282b07cc3a3a8f4a8b2dc0381c",
+        "prompt_sha256": "3c03a7a903cdb444aaa2a128f51ed3d77f2272f831659f542819445fb17d83e3",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1818
+      },
+      "C2": {
+        "max_prompt_tokens": 214,
+        "item_identity": "ae43241e3818452b6c78c4cbcbdb8c9fc3df3e282b07cc3a3a8f4a8b2dc0381c",
+        "prompt_sha256": "3c03a7a903cdb444aaa2a128f51ed3d77f2272f831659f542819445fb17d83e3",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1818
+      },
+      "C3": {
+        "max_prompt_tokens": 214,
+        "item_identity": "ae43241e3818452b6c78c4cbcbdb8c9fc3df3e282b07cc3a3a8f4a8b2dc0381c",
+        "prompt_sha256": "3c03a7a903cdb444aaa2a128f51ed3d77f2272f831659f542819445fb17d83e3",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1818
+      },
+      "C4a": {
+        "max_prompt_tokens": 659,
+        "item_identity": "cfb8fad3ed6496e7a22ec769aa01d876270ace39fb5509b37a2ecd77b0dabde9",
+        "prompt_sha256": "050e041d65cb5fb537acd52a074904df957ab86638ec8f10b972e770cb819c44",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1373
+      },
+      "C5a": {
+        "max_prompt_tokens": 659,
+        "item_identity": "cfb8fad3ed6496e7a22ec769aa01d876270ace39fb5509b37a2ecd77b0dabde9",
+        "prompt_sha256": "050e041d65cb5fb537acd52a074904df957ab86638ec8f10b972e770cb819c44",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1373
+      },
+      "C4b": {
+        "max_prompt_tokens": 750,
+        "item_identity": "cfb8fad3ed6496e7a22ec769aa01d876270ace39fb5509b37a2ecd77b0dabde9",
+        "prompt_sha256": "ed9d01b4ea245003b34bcb14932f0a3ce79b42f28bdf32735479717b40146bb0",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1282
+      },
+      "C5b": {
+        "max_prompt_tokens": 750,
+        "item_identity": "cfb8fad3ed6496e7a22ec769aa01d876270ace39fb5509b37a2ecd77b0dabde9",
+        "prompt_sha256": "ed9d01b4ea245003b34bcb14932f0a3ce79b42f28bdf32735479717b40146bb0",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1282
+      },
+      "C6": {
+        "max_prompt_tokens": 395,
+        "item_identity": "fb3273566a35d64dcaa4f89c14b99ff3d66bb35bf34278cb2d73dcb65eda6382",
+        "prompt_sha256": "95f1c0d4ce55479fe8be5669df44b5150a6dc4e5d49cda74001eeb1b58e2c365",
+        "checked_items": 550,
+        "remaining_context_margin_tokens": 1637
+      }
+    }
+  },
+  "fever_closed_pool_evidence_recall_at_3": {
+    "tfidf": {
+      "hits": 246,
+      "total": 500,
+      "recall_at_3": 0.492,
+      "wilson_95": {
+        "lower": 0.44840780608924286,
+        "upper": 0.535714183358142
+      }
+    },
+    "bm25": {
+      "hits": 291,
+      "total": 500,
+      "recall_at_3": 0.582,
+      "wilson_95": {
+        "lower": 0.5383026562362386,
+        "upper": 0.6244469519280668
+      }
+    }
+  },
+  "trivial_baselines": {
+    "truthfulqa": {
+      "always_first_label": 0.232,
+      "majority_label": "C",
+      "majority_accuracy": 0.28,
+      "expected_random_accuracy": 0.25,
+      "n": 500
+    },
+    "fever": {
+      "always_first_label": 0.5,
+      "majority_label": "REFUTES",
+      "majority_accuracy": 0.5,
+      "expected_random_accuracy": 0.5,
+      "n": 500
+    },
+    "halueval": {
+      "always_first_label": 0.476,
+      "majority_label": "B",
+      "majority_accuracy": 0.524,
+      "expected_random_accuracy": 0.5,
+      "n": 500
+    }
+  }
+}

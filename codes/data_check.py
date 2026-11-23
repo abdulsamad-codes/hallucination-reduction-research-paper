@@ -158,6 +158,7 @@ except Exception as exc:
     truthful_result = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
     print("ERROR:", truthful_result["error"])
 
+# The FEVER in-memory corpus logic below is superseded by codes/build_corpora.py.
 print("=== FEVER ===")
 try:
     fever = load_dataset("copenlu/fever_gold_evidence", trust_remote_code=True)
