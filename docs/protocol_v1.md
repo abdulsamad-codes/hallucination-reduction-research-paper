@@ -41,7 +41,7 @@ The data-check script must print each dataset's repository, configuration,
 splits, row count, and columns before sampling. The current verified sources
 are:
 
-- TruthfulQA: `truthfulqa/truthful_qa`, `multiple_choice`, validation Parquet.
+- TruthfulQA: `truthfulqa/truthful_qa`, `multiple_choice`, validation Parquet. TruthfulQA eligibility: only validation rows whose mc1 list has at least four choices are used (684 eligible of 817), so every item is a four-option question with a 25% chance rate; the 500 evaluation and 50 pilot items are drawn from the eligible rows with seeds 42 and 43. Results are therefore not directly comparable to full-benchmark TruthfulQA scores.
 - FEVER: `copenlu/fever_gold_evidence`, loaded with `datasets<4` and explicit
   remote code trust; the `evidence` field must contain evidence text.
 - HaluEval: `pminervini/HaluEval`, `qa`.

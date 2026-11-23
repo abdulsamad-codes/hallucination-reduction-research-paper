@@ -41,7 +41,7 @@
     },
     "truthfulqa": {
       "eval_and_pilot_questions": 550,
-      "unique_best_or_correct_answer_keys": 1557
+      "unique_best_or_correct_answer_keys": 1638
     }
   },
   "corpora": {
@@ -140,7 +140,7 @@
         "count_over_600_chars": 456
       },
       "gold_keys_counts": {
-        "eval_and_pilot_unique_answer_keys": 1557,
+        "eval_and_pilot_unique_answer_keys": 1638,
         "corpus_records_matching_an_eval_or_pilot_answer": 0
       },
       "removal_counts": {

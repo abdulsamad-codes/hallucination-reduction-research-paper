@@ -103,28 +103,41 @@ try:
     if "mc1_targets" not in frame.columns:
         raise KeyError("multiple-choice fields mc1_targets not found")
 
-    stratify_col = "category" if "category" in frame.columns else None
+    def mc1_choice_count(target: object) -> int:
+        choices = target["choices"] if isinstance(target, dict) else target.choices
+        return len(choices)
+
+    eligible_frame = frame.loc[
+        frame["mc1_targets"].apply(lambda target: mc1_choice_count(target) >= 4)
+    ].copy()
+    print("eligible rows (mc1 choices >= 4):", len(eligible_frame), "of", len(frame))
+    if len(eligible_frame) < SAMPLE_SIZE:
+        raise AssertionError(
+            f"TruthfulQA eligible rows fewer than required {SAMPLE_SIZE}: {len(eligible_frame)}"
+        )
+
+    stratify_col = "category" if "category" in eligible_frame.columns else None
     if stratify_col:
-        categories = sorted(frame[stratify_col].dropna().astype(str).unique())
+        categories = sorted(eligible_frame[stratify_col].dropna().astype(str).unique())
         per_category = SAMPLE_SIZE // len(categories)
         remainder = SAMPLE_SIZE % len(categories)
         pieces = []
         sampled_indices = set()
         for index, category in enumerate(categories):
-            subset = frame[frame[stratify_col].astype(str) == category]
+            subset = eligible_frame[eligible_frame[stratify_col].astype(str) == category]
             take = per_category + (1 if index < remainder else 0)
             piece = subset.sample(n=min(take, len(subset)), random_state=SEED + index)
             pieces.append(piece)
             sampled_indices.update(piece.index)
         truthful_sample = pd.concat(pieces, ignore_index=True)
         if len(truthful_sample) < SAMPLE_SIZE:
-            remaining = frame.loc[~frame.index.isin(sampled_indices)]
+            remaining = eligible_frame.loc[~eligible_frame.index.isin(sampled_indices)]
             truthful_sample = pd.concat(
                 [truthful_sample, remaining.sample(n=SAMPLE_SIZE - len(truthful_sample), random_state=SEED)],
                 ignore_index=True,
             )
     else:
-        truthful_sample = frame.sample(n=min(SAMPLE_SIZE, len(frame)), random_state=SEED)
+        truthful_sample = eligible_frame.sample(n=SAMPLE_SIZE, random_state=SEED)
 
     truthful_sample = truthful_sample.sample(frac=1, random_state=SEED).reset_index(drop=True)
     truthful_path = save_example_csv("truthfulqa", truthful_sample.to_dict("records"))
