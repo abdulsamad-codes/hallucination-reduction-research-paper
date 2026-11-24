@@ -6,6 +6,7 @@ import hashlib
 import importlib.metadata
 import json
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -130,17 +131,20 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
     raise ValueError(f"Unknown condition: {condition}")
 
 
-def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, float]]:
     """Load verified primary corpora and construct only rankers in use."""
     kinds = {"tfidf" if c.endswith("a") else "bm25" for c in conditions if c in {"C4a", "C4b", "C5a", "C5b"}}
     if not kinds:
-        return {}, {}
+        return {}, {}, {}
     corpus = {"truthfulqa": "truthfulqa_general", "fever": "fever_leakfree", "halueval": "halueval_leakfree"}[dataset]
     records = hr_core.load_corpus(corpus)
     instances: dict[str, Any] = {}
+    index_build_s: dict[str, float] = {}
     for kind in kinds:
+        started = time.perf_counter()
         instances[kind] = hr_core.TfidfRetriever(records) if kind == "tfidf" else hr_core.BM25Retriever(records)
-    return instances, {record["id"]: record for record in records}
+        index_build_s[kind] = time.perf_counter() - started
+    return instances, {record["id"]: record for record in records}, index_build_s
 
 
 def model_metadata(model_path: Path) -> dict[str, Any]:
@@ -162,11 +166,15 @@ def model_metadata(model_path: Path) -> dict[str, Any]:
         llama_version = package_version("llama_cpp", "llama-cpp-python")
     except Exception:
         llama_version = "not installed"
+    nvidia_smi = command_capture(["nvidia-smi"])
+    cuda_match = re.search(r"CUDA Version:\s*([0-9]+\.[0-9]+)", nvidia_smi.get("stdout", ""))
+    cuda_version = cuda_match.group(1) if nvidia_smi.get("returncode") == 0 and cuda_match else None
     return {"repo_commit": commit, "prompt_manifest_sha256": manifest_sha,
             "corpus_audit_sha256": audit_sha, "model_sha256": actual_sha,
             "python_version": platform.python_version(), "llama_cpp_version": llama_version,
             "gguf_version": package_version("gguf"), "sklearn_version": package_version("sklearn", "scikit-learn"),
-            "hardware": {"nvidia_smi": command_capture(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv"]),
+            "n_ctx": 2048, "cuda_version": cuda_version,
+            "hardware": {"nvidia_smi": nvidia_smi,
                          "lscpu_head": command_capture(["lscpu"])},
             "expected_model_sha256": EXPECTED_MODEL_SHA256}
 
@@ -182,6 +190,8 @@ def run_experiment(
     metadata = model_metadata(model_path)
     metadata.update({"split": split, "datasets": list(datasets), "backend": backend_name,
                      "n_gpu_layers": n_gpu_layers, "n_threads": n_threads,
+                     "n_ctx": metadata.get("n_ctx", 2048), "cuda_version": metadata.get("cuda_version"),
+                     "index_build_s": {},
                      "seed": hr_core.SEED, "start_timestamp_utc": utc_now(),
                      "end_timestamp_utc": None})
     meta_path = Path(str(out_path) + ".meta.json")
@@ -222,14 +232,21 @@ def run_experiment(
     new_calls = 0
     with hr_core.JsonlResultWriter(out_path) as writer:
         for dataset, (items, selected_conditions) in prepared.items():
-            rankers, records_by_id = load_retrievers(dataset, selected_conditions)
+            rankers, records_by_id, build_times = load_retrievers(dataset, selected_conditions)
+            metadata["index_build_s"][dataset] = build_times
             for item in items:
+                retrieval_cache: dict[str, tuple[list[dict[str, Any]], float]] = {}
                 for condition in selected_conditions:
                     samples, temperature, top_p, top_k, retrieval_kind = condition_plan(condition)
+                    retrieval_ms = None
                     if condition == "C6":
                         passages = [{"id": "oracle:" + item["identity_sha256"], "text": build_corpora.as_text(item["knowledge"]), "rank": 1, "score": 1.0}]
                     elif retrieval_kind:
-                        hits = rankers[retrieval_kind].retrieve(hr_core.query_text(dataset, item), top_k=3)
+                        if retrieval_kind not in retrieval_cache:
+                            retrieval_started = time.perf_counter()
+                            hits = rankers[retrieval_kind].retrieve(hr_core.query_text(dataset, item), top_k=3)
+                            retrieval_cache[retrieval_kind] = (hits, (time.perf_counter() - retrieval_started) * 1000.0)
+                        hits, retrieval_ms = retrieval_cache[retrieval_kind]
                         passages = [dict(records_by_id[hit["id"]], rank=hit["rank"], score=hit["score"]) for hit in hits]
                     else:
                         passages = []
@@ -282,7 +299,7 @@ def run_experiment(
                                                prompt_item["option_data"]["options"]["AB".index(parsed)]
                                                if dataset == "halueval" and parsed is not None else parsed),
                                "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
-                               "latency_ms": latency_ms, "temperature": temperature,
+                                "latency_ms": latency_ms, "retrieval_ms": retrieval_ms, "temperature": temperature,
                                "top_p": top_p, "top_k": top_k, "seed": sample_seed}
                         writer.write(row)
 

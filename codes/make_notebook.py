@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "kaggle" / "pilot_notebook.ipynb"
+FULL_OUTPUT = ROOT / "kaggle" / "full_notebook.ipynb"
 
 CELL_SOURCES = [
     """# Cell 1: Report the Kaggle GPU, CPU, and Python runtime.
@@ -175,21 +176,63 @@ print(archive)
 ]
 
 
-def make_notebook() -> Path:
+FULL_RUN_CELL_SOURCES = [
+    '''CONFIRM_PILOT_PASSED = False
+if not CONFIRM_PILOT_PASSED:
+    raise RuntimeError("Set CONFIRM_PILOT_PASSED = True only after the pilot report shows G1-G4 PASS")
+''',
+    *CELL_SOURCES[:6],
+    *[
+        f'''# Full evaluation for {dataset}.
+import subprocess, sys
+repo = Path("/kaggle/working/repo")
+out = Path("/kaggle/working/full_run/raw_{dataset}.jsonl")
+out.parent.mkdir(parents=True, exist_ok=True)
+command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", "{dataset}", "--model-path", "/kaggle/working/models/qwen2.5-3b-instruct-q4_k_m.gguf", "--out", str(out), "--backend", "llama"]
+result = subprocess.run(command, cwd=repo, text=True, capture_output=True)
+print(result.stdout)
+print(result.stderr)
+if result.returncode:
+    raise RuntimeError(f"{dataset} evaluation failed with exit code {{result.returncode}}")
+'''
+        for dataset in ("truthfulqa", "fever", "halueval")
+    ],
+    '''# Report the three full evaluation datasets.
+import subprocess, sys
+repo = Path("/kaggle/working/repo")
+run_dir = Path("/kaggle/working/full_run")
+command = [sys.executable, "codes/pilot_report.py", str(run_dir / "raw_truthfulqa.jsonl"), str(run_dir / "raw_fever.jsonl"), str(run_dir / "raw_halueval.jsonl"), "--out", str(run_dir / "full_report.json")]
+result = subprocess.run(command, cwd=repo, text=True, capture_output=True)
+print(result.stdout)
+print(result.stderr)
+if result.returncode:
+    raise RuntimeError(f"full-run report failed with exit code {result.returncode}")
+''',
+    '''# Zip the full-run artifacts.
+import shutil
+run_dir = Path("/kaggle/working/full_run")
+archive = shutil.make_archive("/kaggle/working/full_run", "zip", root_dir=run_dir)
+print(archive)
+''',
+]
+
+
+def make_notebook(output: Path = OUTPUT, cell_sources: list[str] = CELL_SOURCES) -> Path:
     """Create an nbformat 4 notebook with code cells and no saved outputs."""
     notebook = {
         "cells": [{"cell_type": "code", "execution_count": None, "metadata": {},
                    "outputs": [], "source": source.splitlines(keepends=True)}
-                  for source in CELL_SOURCES],
+                   for source in cell_sources],
         "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                      "language_info": {"name": "python", "version": "3"}},
         "nbformat": 4, "nbformat_minor": 5,
     }
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(json.dumps(notebook, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(OUTPUT)
-    return OUTPUT
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(notebook, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(output)
+    return output
 
 
 if __name__ == "__main__":
-    make_notebook()
+    make_notebook(OUTPUT, CELL_SOURCES)
+    make_notebook(FULL_OUTPUT, FULL_RUN_CELL_SOURCES)

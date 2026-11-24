@@ -22,7 +22,11 @@ class TokenizerStub:
 
 class ToyRetriever:
     """Return one fixed toy result to cover retrieval prompt wiring."""
+    def __init__(self):
+        self.calls = 0
+
     def retrieve(self, query: str, top_k: int = 3) -> list[dict[str, object]]:
+        self.calls += 1
         return [{"id": "toy:record", "rank": 1, "score": 1.0}]
 
 
@@ -39,7 +43,8 @@ class RunEvalTests(unittest.TestCase):
                          "corpus_audit_sha256": "audit", "model_sha256": self.model_hash,
                          "expected_model_sha256": self.model_hash, "python_version": "test",
                          "llama_cpp_version": "not installed", "gguf_version": "test",
-                         "sklearn_version": "test", "hardware": {}, "expected_model_sha256": self.model_hash}
+                          "sklearn_version": "test", "hardware": {}, "expected_model_sha256": self.model_hash,
+                          "n_ctx": 2048, "cuda_version": None}
         self.rows = {dataset: self.make_items(dataset) for dataset in run_eval.DATASETS}
 
     def tearDown(self):
@@ -66,11 +71,12 @@ class RunEvalTests(unittest.TestCase):
         transformer_module = types.SimpleNamespace(AutoTokenizer=types.SimpleNamespace(
             from_pretrained=lambda *args, **kwargs: TokenizerStub()))
         record = {"id": "toy:record", "text": "toy passage", "key": "toy passage", "source": "toy"}
+        self.toy_retrievers = {"tfidf": ToyRetriever(), "bm25": ToyRetriever()}
         return [
             patch.object(run_eval, "EXPECTED_MODEL_SHA256", self.model_hash),
             patch.object(run_eval, "model_metadata", return_value=dict(self.metadata)),
             patch.object(run_eval, "load_indexed_items", side_effect=lambda split, dataset: list(self.rows[dataset])),
-            patch.object(run_eval, "load_retrievers", return_value=({"tfidf": ToyRetriever(), "bm25": ToyRetriever()}, {"toy:record": record})),
+            patch.object(run_eval, "load_retrievers", return_value=(self.toy_retrievers, {"toy:record": record}, {"tfidf": 0.01, "bm25": 0.02})),
             patch.object(hr_core, "build_prompt", side_effect=lambda dataset, condition, item, passages=None:
                          (f"{dataset}|{condition}|{item['identity_sha256']}|{len(passages or [])}",
                           hashlib.sha256(f"{dataset}|{condition}|{item['identity_sha256']}|{len(passages or [])}".encode()).hexdigest())),
@@ -96,6 +102,22 @@ class RunEvalTests(unittest.TestCase):
         self.assertEqual(first_calls, 114)
         normal_rows = [json.loads(line) for line in normal_path.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(len(normal_rows), 114)
+        retrieval_conditions = {"C4a", "C4b", "C5a", "C5b"}
+        for row in normal_rows:
+            if row["condition"] in retrieval_conditions:
+                self.assertIsInstance(row["retrieval_ms"], float)
+                self.assertGreaterEqual(row["retrieval_ms"], 0.0)
+                self.assertEqual([entry["id"] for entry in row["retrieved"]], ["toy:record"])
+            else:
+                self.assertIsNone(row["retrieval_ms"])
+        self.assertEqual(self.toy_retrievers["tfidf"].calls, 6)
+        self.assertEqual(self.toy_retrievers["bm25"].calls, 6)
+        metadata = json.loads(Path(str(normal_path) + ".meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata["n_ctx"], 2048)
+        self.assertIn("cuda_version", metadata)
+        self.assertEqual(set(metadata["index_build_s"]), set(run_eval.DATASETS))
+        for dataset in run_eval.DATASETS:
+            self.assertEqual(metadata["index_build_s"][dataset], {"tfidf": 0.01, "bm25": 0.02})
         for dataset in run_eval.DATASETS:
             c3 = [row for row in normal_rows if row["dataset"] == dataset and row["condition"] == "C3"]
             self.assertEqual(len(c3), 10)  # Five samples for each of two items.
@@ -107,14 +129,47 @@ class RunEvalTests(unittest.TestCase):
         reverse_calls = run_eval.run_experiment(out_path=reverse_path, reverse=True, **common)
         self.assertEqual(reverse_calls, 114)
         reverse_rows = [json.loads(line) for line in reverse_path.read_text(encoding="utf-8").splitlines()]
-        canonical = lambda values: sorted(values, key=lambda row: (row["dataset"], row["condition"], row["identity_sha256"], row["sample_index"]))
+        timing_fields = {"latency_ms", "retrieval_ms"}
+        canonical = lambda values: sorted(
+            ({key: value for key, value in row.items() if key not in timing_fields} for row in values),
+            key=lambda row: (row["dataset"], row["condition"], row["identity_sha256"], row["sample_index"]))
         self.assertEqual(canonical(normal_rows), canonical(reverse_rows))
+        retrieval_signatures = lambda values: {
+            (row["dataset"], row["condition"], row["identity_sha256"], row["sample_index"]):
+            [(hit["id"], hit["rank"]) for hit in row["retrieved"]] for row in values}
+        self.assertEqual(retrieval_signatures(normal_rows), retrieval_signatures(reverse_rows))
+        for row in normal_rows + reverse_rows:
+            if row["retrieval_ms"] is not None:
+                self.assertGreaterEqual(row["retrieval_ms"], 0.0)
 
     def test_model_hash_mismatch_aborts(self):
         """Reject a model file that does not match the frozen decision hash."""
         with patch.object(run_eval, "EXPECTED_MODEL_SHA256", "0" * 64):
             with self.assertRaisesRegex(ValueError, "Model hash mismatch"):
                 run_eval.model_metadata(self.model)
+
+    def test_model_metadata_records_context_and_cuda_version(self):
+        """Record the context size and parsed CUDA version without loading a model."""
+        outputs = [
+            {"returncode": 0, "stdout": "NVIDIA-SMI 1.0 Driver Version: 1.0 CUDA Version: 12.4\n"},
+            {"returncode": 0, "stdout": "CPU info\n"},
+        ]
+        with patch.object(run_eval, "EXPECTED_MODEL_SHA256", self.model_hash), \
+                patch.object(run_eval, "command_capture", side_effect=outputs), \
+                patch.object(run_eval, "package_version", return_value="test"):
+            metadata = run_eval.model_metadata(self.model)
+        self.assertEqual(metadata["n_ctx"], 2048)
+        self.assertEqual(metadata["cuda_version"], "12.4")
+
+        outputs = [
+            {"returncode": 1, "stdout": "nvidia-smi unavailable", "error": "missing"},
+            {"returncode": 0, "stdout": "CPU info\n"},
+        ]
+        with patch.object(run_eval, "EXPECTED_MODEL_SHA256", self.model_hash), \
+                patch.object(run_eval, "command_capture", side_effect=outputs), \
+                patch.object(run_eval, "package_version", return_value="test"):
+            metadata = run_eval.model_metadata(self.model)
+        self.assertIsNone(metadata["cuda_version"])
 
     def test_c6_and_c1s_refused_for_non_halueval(self):
         """Reject HaluEval-only controls when another dataset is selected."""
@@ -134,6 +189,7 @@ class RunEvalTests(unittest.TestCase):
         rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(len(rows), 4)
         self.assertEqual(sum(row["condition"] == "C6" for row in rows), 2)
+        self.assertTrue(all(row["retrieval_ms"] is None for row in rows))
         swapped = [row for row in rows if row["condition"] == "C1s"]
         self.assertTrue(all(row["gold"] in {"A", "B"} for row in swapped))
 
@@ -162,6 +218,21 @@ class RunEvalTests(unittest.TestCase):
         self.assertTrue(report["gates"]["G4_resumability"]["pass"])
         self.assertEqual(report["halueval_swap_consistency"]["same_answer_text_fraction"], 1.0)
 
+    def test_report_without_repro_inputs_and_retrieval_summaries(self):
+        """Summarize retrieval and end-to-end time when optional gate inputs are absent."""
+        rows = []
+        for sample in range(5):
+            row = self.report_row("truthfulqa", "C5a", "truthfulqa-item", sample, "A", "A", "correct")
+            row["latency_ms"] = 2.0
+            row["retrieval_ms"] = 3.0
+            rows.append(row)
+        report = pilot_report.build_report(rows)
+        condition = report["summary"]["truthfulqa"]["C5a"]
+        self.assertEqual(condition["retrieval_ms"], {"mean": 3.0, "median": 3.0, "p95": 3.0})
+        self.assertEqual(condition["end_to_end_ms_per_item"], {"mean": 13.0, "median": 13.0, "p95": 13.0})
+        self.assertEqual(report["gates"]["G3_reproducibility"], "NOT EVALUATED")
+        self.assertEqual(report["gates"]["G4_resumability"], "NOT EVALUATED")
+
     @staticmethod
     def report_row(dataset, condition, identity, sample, label, gold, answer_text):
         """Create a complete serialized result-row fixture with a valid hash."""
@@ -175,7 +246,7 @@ class RunEvalTests(unittest.TestCase):
                 "raw_output": raw_output, "answer_text": answer_text, "correct": label == gold,
                 "prompt_tokens": 10 if prompt_tokens == 0 else prompt_tokens,
                 "completion_tokens": 1 if completion_tokens == 0 else completion_tokens,
-                "latency_ms": 2.0 if latency == 0 else latency}
+                 "latency_ms": 2.0 if latency == 0 else latency, "retrieval_ms": None}
 
 
 if __name__ == "__main__":

@@ -75,6 +75,12 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 label = item_calls[0].get("parsed_label")
             item_results.append(label == gold)
         latencies = [float(row.get("latency_ms", 0)) for row in calls]
+        retrieval_latencies = [float(row["retrieval_ms"]) for row in calls if row.get("retrieval_ms") is not None]
+        end_to_end_latencies = []
+        for item_calls in by_item.values():
+            retrieval_ms = next((float(row["retrieval_ms"]) for row in item_calls
+                                 if row.get("retrieval_ms") is not None), 0.0)
+            end_to_end_latencies.append(sum(float(row.get("latency_ms", 0)) for row in item_calls) + retrieval_ms)
         prompt_tokens = [float(row.get("prompt_tokens", 0)) for row in calls]
         completion_tokens = [float(row.get("completion_tokens", 0)) for row in calls]
         valid_count = sum(row.get("parsed_label") is not None for row in calls)
@@ -86,6 +92,12 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
                  "latency_ms": {"mean": statistics.mean(latencies) if latencies else None,
                                 "median": statistics.median(latencies) if latencies else None,
                                 "p95": _percentile(latencies, 0.95)},
+                  "retrieval_ms": {"mean": statistics.mean(retrieval_latencies) if retrieval_latencies else None,
+                                   "median": statistics.median(retrieval_latencies) if retrieval_latencies else None,
+                                   "p95": _percentile(retrieval_latencies, 0.95)},
+                  "end_to_end_ms_per_item": {"mean": statistics.mean(end_to_end_latencies) if end_to_end_latencies else None,
+                                             "median": statistics.median(end_to_end_latencies) if end_to_end_latencies else None,
+                                             "p95": _percentile(end_to_end_latencies, 0.95)},
                  "mean_prompt_tokens": statistics.mean(prompt_tokens) if prompt_tokens else None,
                  "mean_completion_tokens": statistics.mean(completion_tokens) if completion_tokens else None}
         if voting:
@@ -141,9 +153,10 @@ def build_report(
                          "prompt_budget_failures": len(budget_failures)},
         "G2_output_validity": {},
         "G3_reproducibility": {},
-        "G4_resumability": {"pass": resume_log is not None and "new calls: 0" in resume_log and duplicate_keys == 0,
-                            "resume_log_contains_zero_calls": resume_log is not None and "new calls: 0" in resume_log,
-                            "duplicate_rows": duplicate_keys},
+        "G4_resumability": ("NOT EVALUATED" if resume_log is None else
+                            {"pass": "new calls: 0" in resume_log and duplicate_keys == 0,
+                             "resume_log_contains_zero_calls": "new calls: 0" in resume_log,
+                             "duplicate_rows": duplicate_keys}),
     }
     for dataset in ("truthfulqa", "fever", "halueval"):
         checks = {}
@@ -160,17 +173,20 @@ def build_report(
     gates["G2_output_validity"]["pass"] = all(
         gates["G2_output_validity"][dataset]["pass"] for dataset in ("truthfulqa", "fever", "halueval"))
 
-    reverse_check = compare_first_twenty(rows, repro_reverse or [])
-    fresh_check = compare_first_twenty(rows, repro_fresh or [])
-    same_process_pass = bool(same_process_check and same_process_check.get("pass")
-                             and same_process_check.get("compared_items") == 60
-                             and same_process_check.get("identical_outputs") == 60)
-    gates["G3_reproducibility"] = {"pass": same_process_pass and hardware_same
-                                    and all(x["pass"] for x in reverse_check.values())
-                                    and all(x["pass"] for x in fresh_check.values()),
-                                    "reverse_order": reverse_check, "fresh_process": fresh_check,
-                                    "same_process_reverse_run": same_process_check or {"pass": False, "reason": "same-process check metadata missing"},
-                                    "same_hardware": hardware_same}
+    if repro_reverse is None or repro_fresh is None:
+        gates["G3_reproducibility"] = "NOT EVALUATED"
+    else:
+        reverse_check = compare_first_twenty(rows, repro_reverse)
+        fresh_check = compare_first_twenty(rows, repro_fresh)
+        same_process_pass = bool(same_process_check and same_process_check.get("pass")
+                                 and same_process_check.get("compared_items") == 60
+                                 and same_process_check.get("identical_outputs") == 60)
+        gates["G3_reproducibility"] = {"pass": same_process_pass and hardware_same
+                                        and all(x["pass"] for x in reverse_check.values())
+                                        and all(x["pass"] for x in fresh_check.values()),
+                                        "reverse_order": reverse_check, "fresh_process": fresh_check,
+                                        "same_process_reverse_run": same_process_check or {"pass": False, "reason": "same-process check metadata missing"},
+                                        "same_hardware": hardware_same}
 
     halu_c1 = {row["identity_sha256"]: row for row in rows if row["dataset"] == "halueval" and row["condition"] == "C1"}
     halu_c1s = {row["identity_sha256"]: row for row in rows if row["dataset"] == "halueval" and row["condition"] == "C1s"}
