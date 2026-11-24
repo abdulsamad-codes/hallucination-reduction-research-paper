@@ -92,6 +92,53 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(result["options"]["AB".index(result["gold"])], "correct")
             self.assertEqual(result["swapped"], result["gold"] == "B")
 
+    def test_llama_round_trip_uses_special_detokenize(self):
+        prompt = "<|im_start|>user\nCafé? <|im_end|>"
+
+        class FakeLLM:
+            def reset(self):
+                pass
+
+            def tokenize(self, data, add_bos, special):
+                return [11, 12, 13]
+
+            def detokenize(self, tokens, special=False):
+                decoded = prompt if special else prompt.replace("<|im_start|>", "").replace("<|im_end|>", "")
+                return decoded.encode("utf-8")
+
+            def create_completion(self, **kwargs):
+                return {"choices": [{"text": "A"}],
+                        "usage": {"prompt_tokens": len(kwargs["prompt"]), "completion_tokens": 1}}
+
+        backend = hr_core.LlamaCppBackend.__new__(hr_core.LlamaCppBackend)
+        backend.llm = FakeLLM()
+        result = backend.generate(prompt, temperature=0.0, top_p=1.0, top_k=1, max_tokens=16, seed=7)
+        self.assertEqual(result[0], "A")
+
+    def test_llama_round_trip_still_detects_changes(self):
+        prompt = "<|im_start|>user\nCafé? <|im_end|>"
+
+        class FakeLLM:
+            def reset(self):
+                pass
+
+            def tokenize(self, data, add_bos, special):
+                return [11, 12, 13]
+
+            def detokenize(self, tokens, special=False):
+                if special:
+                    return (prompt + " altered").encode("utf-8")
+                return prompt.replace("<|im_start|>", "").replace("<|im_end|>", "").encode("utf-8")
+
+            def create_completion(self, **kwargs):
+                return {"choices": [{"text": "A"}],
+                        "usage": {"prompt_tokens": len(kwargs["prompt"]), "completion_tokens": 1}}
+
+        backend = hr_core.LlamaCppBackend.__new__(hr_core.LlamaCppBackend)
+        backend.llm = FakeLLM()
+        with self.assertRaisesRegex(AssertionError, "round-trip"):
+            backend.generate(prompt, temperature=0.0, top_p=1.0, top_k=1, max_tokens=16, seed=7)
+
     def test_frozen_example_prompt_rendering(self):
         """Match freeze_prompts.py's value replacement and one-user rendering."""
         item = {"question": "Which is the smallest country?", "identity_sha256": "c" * 64,

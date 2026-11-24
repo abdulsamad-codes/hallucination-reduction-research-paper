@@ -299,7 +299,7 @@ class LlamaCppBackend:
         tokens = self.llm.tokenize(rendered_prompt.encode("utf-8"), add_bos=False, special=True)
         if len(tokens) + 16 > 2048:
             raise AssertionError(f"Prompt token budget exceeded before generation: {len(tokens)} + 16 > 2048")
-        if self.llm.detokenize(tokens).decode("utf-8") != rendered_prompt:
+        if self.llm.detokenize(tokens, special=True).decode("utf-8") != rendered_prompt:
             raise AssertionError("Rendered prompt token round-trip changed the prompt")
         started = time.perf_counter()
         result = self.llm.create_completion(prompt=tokens, max_tokens=16, seed=seed,
