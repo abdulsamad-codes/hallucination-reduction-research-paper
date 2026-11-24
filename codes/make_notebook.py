@@ -103,6 +103,15 @@ with model.open(\"rb\") as stream:
 actual = digest.hexdigest()
 assert actual.lower() == decision[\"model_file_sha256\"].lower(), f\"GGUF SHA mismatch: {actual}\"
 os.environ[\"HR_MODEL_PATH\"] = str(model)
+repo_models = repo / \"models\"
+if repo_models.is_symlink() or repo_models.exists():
+    if repo_models.is_symlink():
+        repo_models.unlink()
+    else:
+        raise RuntimeError(f\"{repo_models} already exists and is not a symlink\")
+repo_models.symlink_to(model_dir, target_is_directory=True)
+assert (repo_models / decision[\"model_file\"]).is_file(), \"model not visible at repo/models\"
+print(\"linked\", repo_models, \"->\", model_dir)
 print(model, actual)
 """,
     """# Cell 5: Rebuild corpora to a separate audit and compare all corpus hashes.
