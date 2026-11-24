@@ -21,19 +21,47 @@ print(\"\\n\".join(checked([\"lscpu\"]).splitlines()[:20]))
 print(sys.version)
 """,
     """# Cell 2: Find and unpack the repository bundle, then identify its commit.
+INPUT_ROOT = \"/kaggle/input\"
+WORK_ROOT = \"/kaggle/working\"
 from pathlib import Path
 from zipfile import ZipFile
 import shutil
-bundles = sorted(Path(\"/kaggle/input\").glob(\"**/hr_repo.zip\"))
-if not bundles:
-    raise FileNotFoundError(\"hr_repo.zip was not found under /kaggle/input\")
-repo = Path(\"/kaggle/working/repo\")
+input_root = Path(INPUT_ROOT)
+work_root = Path(WORK_ROOT)
+repo = work_root / \"repo\"
 if repo.exists():
     shutil.rmtree(repo)
-repo.mkdir(parents=True)
-with ZipFile(bundles[0]) as archive:
-    archive.extractall(repo)
-print((repo / \"REPO_COMMIT.txt\").read_text(encoding=\"utf-8\").strip())
+bundles = sorted(input_root.rglob(\"hr_repo.zip\"))
+if len(bundles) == 1:
+    with ZipFile(bundles[0]) as archive:
+        file_count = sum(not item.is_dir() for item in archive.infolist())
+        archive.extractall(repo)
+    route = \"zip\"
+else:
+    commit_files = sorted(input_root.rglob(\"REPO_COMMIT.txt\"))
+    if len(commit_files) != 1:
+        found_paths = sorted(path for path in input_root.rglob(\"*\") if path.is_file())
+        found_text = \"\\n\".join(str(path) for path in found_paths[:30]) or \"<none>\"
+        raise RuntimeError(
+            f\"Expected exactly one REPO_COMMIT.txt; found {len(commit_files)}. \"
+            f\"REPO_COMMIT.txt hits: {[str(path) for path in commit_files]}. \"
+            f\"Paths under INPUT_ROOT (first 30):\\n{found_text}\"
+        )
+    shutil.copytree(commit_files[0].parent, repo)
+    file_count = sum(path.is_file() for path in repo.rglob(\"*\"))
+    route = \"loose files\"
+required_files = [
+    \"REPO_COMMIT.txt\", \"codes/run_eval.py\", \"codes/hr_core.py\", \"codes/build_corpora.py\",
+    \"codes/pilot_report.py\", \"prompts/MANIFEST.json\", \"data/eval_indices.json\",
+    \"data/pilot_indices.json\", \"results/pilot/corpus_audit.json\", \"requirements-kaggle.txt\",
+    \"docs/protocol_v1.md\", \"experiment_decisions.json\",
+]
+missing = [name for name in required_files if not (repo / name).is_file()]
+if missing:
+    raise RuntimeError(f\"Repository upload is missing required files: {missing}\")
+print(\"route:\", route)
+print(\"files copied or extracted:\", file_count)
+print(\"REPO_COMMIT.txt:\", (repo / \"REPO_COMMIT.txt\").read_text(encoding=\"utf-8\").strip())
 """,
     """# Cell 3: Install Kaggle dependencies and a CUDA-enabled llama.cpp backend.
 import os, subprocess, sys
