@@ -1,0 +1,20 @@
+{
+  "description": "Raw result files of the full evaluation (protocol v1). Raw files are not stored in git; this manifest fixes their content.",
+  "files": {
+    "raw_fever.jsonl": {
+      "bytes": 16508744,
+      "rows": 9500,
+      "sha256": "5a7c44dd03fe83324bef975512ddb7cf1eb809b78170d2e1d629faf295a82bca"
+    },
+    "raw_halueval.jsonl": {
+      "bytes": 24085799,
+      "rows": 10500,
+      "sha256": "cd5a3c01c9ce165d7bb655051e9e9dc531d9a56a9ffd6a86827eb67c8b2b373d"
+    },
+    "raw_truthfulqa.jsonl": {
+      "bytes": 22905022,
+      "rows": 9500,
+      "sha256": "2b13c07fa89f2371fed63029a327c1313159808f88b333a9fc1b4e792fa00db2"
+    }
+  }
+}
