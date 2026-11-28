@@ -196,6 +196,12 @@ def run_experiment(
                      "end_timestamp_utc": None})
     meta_path = Path(str(out_path) + ".meta.json")
     meta_path.parent.mkdir(parents=True, exist_ok=True)
+    if meta_path.exists():
+        # Keep the metadata of the earlier invocation: a repeated invocation (for example the resume check) must not overwrite it.
+        history_index = 1
+        while meta_path.with_name(meta_path.name[:-len(".json")] + f".{history_index}.json").exists():
+            history_index += 1
+        meta_path.rename(meta_path.with_name(meta_path.name[:-len(".json")] + f".{history_index}.json"))
     meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     # Prepare all rows and sample counts so FakeBackend can return a scripted answer for every call.

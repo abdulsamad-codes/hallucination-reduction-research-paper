@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 import sys
 from collections import Counter, defaultdict
@@ -216,6 +217,37 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def hardware_signature(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """Return stable hardware facts of one run (no timestamps, temperatures, memory use or process list)."""
+    hardware = entry.get("hardware", {})
+    smi = hardware.get("nvidia_smi", {}) or {}
+    cpu = hardware.get("lscpu_head", {}) or {}
+    if smi.get("returncode") != 0 or cpu.get("returncode") != 0:
+        return None
+    smi_text = smi.get("stdout") or ""
+    cpu_text = cpu.get("stdout") or ""
+    driver = re.search(r"Driver Version:\s*(\S+)", smi_text)
+    cuda = re.search(r"CUDA Version:\s*(\S+)", smi_text)
+    model = re.search(r"^Model name:\s*(.+?)\s*$", cpu_text, re.M)
+    count = re.search(r"^CPU\(s\):\s*(\d+)", cpu_text, re.M)
+    return {"gpu_names": [name.strip() for name in re.findall(r"^\|\s*\d+\s+(.+?)\s+(?:On|Off)\s+\|", smi_text, re.M)],
+            "driver_version": driver.group(1) if driver else None,
+            "cuda_version": cuda.group(1) if cuda else None,
+            "cpu_model": model.group(1) if model else None,
+            "cpu_count": int(count.group(1)) if count else None}
+
+
+def same_hardware(run_metadata: list[dict[str, Any]]) -> bool:
+    """True only if every run has complete hardware facts and all runs have identical facts."""
+    signatures = [hardware_signature(entry) for entry in run_metadata]
+    if not signatures:
+        return False
+    complete = all(signature is not None and signature["gpu_names"] and signature["driver_version"]
+                   and signature["cuda_version"] and signature["cpu_model"] and signature["cpu_count"] is not None
+                   for signature in signatures)
+    return bool(complete and all(signature == signatures[0] for signature in signatures))
+
+
 def main(argv: list[str] | None = None) -> None:
     """Read result files, evaluate gates, save the report, and print all JSON."""
     args = build_parser().parse_args(argv)
@@ -227,13 +259,7 @@ def main(argv: list[str] | None = None) -> None:
         metadata_paths.append(Path(str(args.repro_fresh) + ".meta.json"))
     if all(path.exists() for path in metadata_paths):
         run_metadata = [json.loads(path.read_text(encoding="utf-8")) for path in metadata_paths]
-        def hardware_signature(entry: dict[str, Any]) -> tuple[Any, ...]:
-            hardware = entry.get("hardware", {})
-            return tuple((key, hardware.get(key, {}).get("returncode"), hardware.get(key, {}).get("stdout"))
-                         for key in ("nvidia_smi", "lscpu_head"))
-        signatures = [hardware_signature(entry) for entry in run_metadata]
-        hardware_same = (len(set(signatures)) == 1
-                         and all(value[1] == 0 for signature in signatures for value in signature))
+        hardware_same = same_hardware(run_metadata)
     report = build_report(read_rows(args.raw_jsonl),
         repro_reverse=read_rows([args.repro_reverse]) if args.repro_reverse else None,
         repro_fresh=read_rows([args.repro_fresh]) if args.repro_fresh else None,
