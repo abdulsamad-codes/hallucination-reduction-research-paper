@@ -72,7 +72,7 @@ print(sys.version)
 '''
 
 INSTALL_CPU = r'''
-LLAMA_CPP_VERSION = "0.3.37"
+LLAMA_CPP_VERSION = "0.3.38"  # the prebuilt CPU wheel index has no 0.3.37 (the GPU runs used 0.3.37)
 WHEEL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
 repo = Path("/kaggle/working/repo")
 requirements = (repo / "requirements-kaggle.txt").read_text(encoding="utf-8").splitlines()

@@ -44,8 +44,9 @@ class CpuNotebookTests(unittest.TestCase):
             self.assertNotIn("n_gpu_layers=-1", source)
             self.assertNotIn('"--n-gpu-layers", "-1"', source)
         install = self.cells[only([i for i, s in enumerate(self.cells) if "LLAMA_CPP_VERSION =" in s], "install")]
-        for text in ('LLAMA_CPP_VERSION = "0.3.37"', "whl/cpu", "--only-binary=:all:", "--no-deps"):
+        for text in ('LLAMA_CPP_VERSION = "0.3.38"', "whl/cpu", "--only-binary=:all:", "--no-deps"):
             self.assertIn(text, install)
+        self.assertNotIn('"0.3.37"', install)
 
     def test_dataset_cells(self):
         previous = only([i for i, s in enumerate(self.cells) if "hf_hub_download" in s], "download")
