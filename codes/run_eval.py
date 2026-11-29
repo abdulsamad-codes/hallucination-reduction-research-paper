@@ -6,6 +6,7 @@ import hashlib
 import importlib.metadata
 import json
 import platform
+import random
 import re
 import subprocess
 import sys
@@ -24,6 +25,7 @@ from codes import build_corpora, hr_core
 EXPECTED_MODEL_SHA256 = json.loads((ROOT / "experiment_decisions.json").read_text(encoding="utf-8"))["model_file_sha256"].lower()
 DATASETS = ("truthfulqa", "fever", "halueval")
 ALL_CONDITIONS = ("C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s")
+EXPLORATORY_CONDITIONS = ("C4r",)  # post-hoc random-passage control (Amendment 8); never part of the default conditions
 
 
 def utc_now() -> str:
@@ -107,7 +109,7 @@ def normalize_conditions(dataset: str, conditions: list[str] | None) -> tuple[st
     """Validate explicit condition selections and provide per-dataset defaults."""
     allowed = valid_conditions(dataset)
     selected = tuple(conditions) if conditions is not None else allowed
-    invalid = sorted(set(selected) - set(allowed))
+    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS))
     if invalid:
         raise ValueError(f"Unsupported condition(s) for {dataset}: {invalid}")
     if len(selected) != len(set(selected)):
@@ -120,6 +122,8 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
     if condition in {"C1", "C1s", "C4a", "C4b", "C6"}:
         retrieval = "tfidf" if condition == "C4a" else "bm25" if condition == "C4b" else None
         return 1, 0.0, 1.0, 1, retrieval
+    if condition == "C4r":
+        return 1, 0.0, 1.0, 1, "random"
     if condition == "C2":
         return 1, 0.7, 0.9, 40, None
     if condition == "C3":
@@ -134,7 +138,7 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
 def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, float]]:
     """Load verified primary corpora and construct only rankers in use."""
     kinds = {"tfidf" if c.endswith("a") else "bm25" for c in conditions if c in {"C4a", "C4b", "C5a", "C5b"}}
-    if not kinds:
+    if not kinds and "C4r" not in conditions:
         return {}, {}, {}
     corpus = {"truthfulqa": "truthfulqa_general", "fever": "fever_leakfree", "halueval": "halueval_leakfree"}[dataset]
     records = hr_core.load_corpus(corpus)
@@ -145,6 +149,13 @@ def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str
         instances[kind] = hr_core.TfidfRetriever(records) if kind == "tfidf" else hr_core.BM25Retriever(records)
         index_build_s[kind] = time.perf_counter() - started
     return instances, {record["id"]: record for record in records}, index_build_s
+
+
+def random_passage_hits(corpus_ids: list[str], identity_sha256: str, top_k: int = 3) -> list[dict[str, Any]]:
+    """Draw top_k corpus records at random, reproducibly for one item (condition C4r of Amendment 8)."""
+    seed = int(hashlib.sha256(f"{hr_core.SEED}|{identity_sha256}|C4r".encode()).hexdigest()[:16], 16)
+    chosen = random.Random(seed).sample(range(len(corpus_ids)), top_k)
+    return [{"id": corpus_ids[index], "rank": rank, "score": 0.0} for rank, index in enumerate(chosen, 1)]
 
 
 def model_metadata(model_path: Path) -> dict[str, Any]:
@@ -240,6 +251,7 @@ def run_experiment(
         for dataset, (items, selected_conditions) in prepared.items():
             rankers, records_by_id, build_times = load_retrievers(dataset, selected_conditions)
             metadata["index_build_s"][dataset] = build_times
+            corpus_ids = list(records_by_id)  # corpus file order, used by the random-passage control
             for item in items:
                 retrieval_cache: dict[str, tuple[list[dict[str, Any]], float]] = {}
                 for condition in selected_conditions:
@@ -250,7 +262,10 @@ def run_experiment(
                     elif retrieval_kind:
                         if retrieval_kind not in retrieval_cache:
                             retrieval_started = time.perf_counter()
-                            hits = rankers[retrieval_kind].retrieve(hr_core.query_text(dataset, item), top_k=3)
+                            if retrieval_kind == "random":
+                                hits = random_passage_hits(corpus_ids, item["identity_sha256"], top_k=3)
+                            else:
+                                hits = rankers[retrieval_kind].retrieve(hr_core.query_text(dataset, item), top_k=3)
                             retrieval_cache[retrieval_kind] = (hits, (time.perf_counter() - retrieval_started) * 1000.0)
                         hits, retrieval_ms = retrieval_cache[retrieval_kind]
                         passages = [dict(records_by_id[hit["id"]], rank=hit["rank"], score=hit["score"]) for hit in hits]
