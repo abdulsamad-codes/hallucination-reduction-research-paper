@@ -33,12 +33,18 @@ VOTING = ("C3", "C5a", "C5b")
 COMPARISONS = [("C4a", "C1"), ("C4b", "C1"), ("C4a", "C4b"), ("C3", "C1"), ("C3", "C2"),
                ("C5a", "C4a"), ("C5b", "C4b"), ("C5a", "C5b")]
 EXTRA_COMPARISONS = {"halueval": [("C6", "C1"), ("C1s", "C1")]}
-CONDITION_ORDER = ["C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s"]
+CONDITION_ORDER = ["C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s", "C4r"]
+EXPLORATORY_COMPARISONS = [("C4r", "C1"), ("C4a", "C4r"), ("C4b", "C4r")]  # Amendment 8, post hoc
 
 
 def comparisons_for(dataset: str) -> list[tuple[str, str]]:
     """Return the confirmatory comparisons fixed in Amendment 5 for one dataset."""
     return COMPARISONS + EXTRA_COMPARISONS.get(dataset, [])
+
+
+def exploratory_for(dataset: str) -> list[tuple[str, str]]:
+    """Return the exploratory comparisons of Amendment 8 (the same for every dataset)."""
+    return list(EXPLORATORY_COMPARISONS)
 
 
 def wilson(successes: int, total: int) -> tuple[float, float] | None:
@@ -178,11 +184,11 @@ def paired(items, dataset: str, a: str, b: str):
     return sorted(set(first) & set(second)), first, second
 
 
-def accuracy_comparisons(items) -> list[dict[str, Any]]:
+def accuracy_comparisons(items, pairs_for=comparisons_for, family_label: str | None = None) -> list[dict[str, Any]]:
     results = []
     for dataset in sorted(items):
         family = []
-        for a, b in comparisons_for(dataset):
+        for a, b in pairs_for(dataset):
             identities, first, second = paired(items, dataset, a, b)
             if not identities:
                 continue
@@ -200,6 +206,8 @@ def accuracy_comparisons(items) -> list[dict[str, Any]]:
         for row, value in zip(family, adjusted):
             row["p_holm"] = value
             row["holm_family_size"] = len(family)
+            if family_label is not None:
+                row["family"] = family_label
         results.extend(family)
     return results
 
@@ -298,6 +306,7 @@ def main(argv: list[str] | None = None) -> None:
 
     accuracy = accuracy_table(items)
     acc_cmp = accuracy_comparisons(items)
+    acc_cmp_x = accuracy_comparisons(items, exploratory_for, "exploratory")
     time_main = time_table(items, True)
     time_all = time_table(items, False)
     time_cmp_main = time_comparisons(items, True)
@@ -308,13 +317,14 @@ def main(argv: list[str] | None = None) -> None:
     summary = {"raw_files": [str(p) for p in args.raw], "rows": len(rows), "warmup_rows_flagged_per_file": args.warmup,
                "bootstrap_resamples": BOOTSTRAP_RESAMPLES, "seed": SEED,
                "items_per_dataset": {d: len(next(iter(items[d].values()))) for d in sorted(items)},
-               "accuracy": accuracy, "accuracy_comparisons": acc_cmp,
+               "accuracy": accuracy, "accuracy_comparisons": acc_cmp, "accuracy_comparisons_exploratory": acc_cmp_x,
                "time_table_warmup_excluded": time_main, "time_table_all_rows": time_all,
                "time_comparisons_warmup_excluded": time_cmp_main, "time_comparisons_all_rows": time_cmp_all,
                "halueval_swap_consistency": swap, "diagnostics_from_file": diagnostics}
     (args.out_dir / "analysis.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     write_csv(args.out_dir / "accuracy_table.csv", accuracy)
     write_csv(args.out_dir / "accuracy_comparisons.csv", acc_cmp)
+    write_csv(args.out_dir / "accuracy_comparisons_exploratory.csv", acc_cmp_x)
     write_csv(args.out_dir / "time_table_warmup_excluded.csv", time_main)
     write_csv(args.out_dir / "time_table_all_rows.csv", time_all)
     write_csv(args.out_dir / "time_comparisons_warmup_excluded.csv", time_cmp_main)
@@ -328,6 +338,9 @@ def main(argv: list[str] | None = None) -> None:
              markdown_table(time_main, ["dataset", "condition", "items", "generation_ms_median", "retrieval_ms_median", "end_to_end_ms_median", "end_to_end_ms_p95"]), "",
              "## Paired time differences (warm-up excluded, median, ms)",
              markdown_table(time_cmp_main, ["dataset", "comparison", "items", "end_to_end_median_diff_ms", "end_to_end_bootstrap_low", "end_to_end_bootstrap_high", "generation_median_diff_ms"]), ""]
+    if acc_cmp_x:
+        parts += ["## Exploratory comparisons (Amendment 8, post hoc; own Holm family per dataset)",
+                  markdown_table(acc_cmp_x, ["dataset", "comparison", "items", "accuracy_a", "accuracy_b", "difference", "bootstrap_low", "bootstrap_high", "help_a_right_b_wrong", "harm_a_wrong_b_right", "p_exact_mcnemar", "p_holm"]), ""]
     if swap:
         parts += ["## HaluEval swap consistency", json.dumps(swap), ""]
     (args.out_dir / "tables.md").write_text("\n".join(parts) + "\n", encoding="utf-8")

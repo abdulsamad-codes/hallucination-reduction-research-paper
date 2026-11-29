@@ -126,5 +126,25 @@ class ComparisonTests(unittest.TestCase):
         self.assertAlmostEqual(main["generation_median_diff_ms"], 10.0)
 
 
+class ExploratoryFamilyTests(unittest.TestCase):
+    def test_exploratory_pairs_form_their_own_family(self):
+        rows = []
+        for i in range(10):
+            rows.append(make_row("truthfulqa", "C1", f"i{i}", 0, "A" if i < 4 else "B", "A"))
+            rows.append(make_row("truthfulqa", "C4a", f"i{i}", 0, "A" if i < 7 else "B", "A"))
+            rows.append(make_row("truthfulqa", "C4b", f"i{i}", 0, "A" if i < 8 else "B", "A"))
+            rows.append(make_row("truthfulqa", "C4r", f"i{i}", 0, "A" if i < 6 else "B", "A"))
+        items = ar.build_items(rows)
+        exploratory = ar.accuracy_comparisons(items, ar.exploratory_for, "exploratory")
+        self.assertEqual([row["comparison"] for row in exploratory], ["C4r vs C1", "C4a vs C4r", "C4b vs C4r"])
+        self.assertTrue(all(row["family"] == "exploratory" and row["holm_family_size"] == 3 for row in exploratory))
+        confirmatory = ar.accuracy_comparisons(items)
+        self.assertTrue(all("C4r" not in row["comparison"] for row in confirmatory))
+        self.assertTrue(all("family" not in row for row in confirmatory))
+        first = exploratory[0]
+        self.assertEqual((first["help_a_right_b_wrong"], first["harm_a_wrong_b_right"]), (2, 0))
+        self.assertAlmostEqual(first["p_exact_mcnemar"], 0.5)
+
+
 if __name__ == "__main__":
     unittest.main()
