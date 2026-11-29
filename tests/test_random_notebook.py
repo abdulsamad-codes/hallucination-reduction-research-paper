@@ -36,14 +36,14 @@ class RandomNotebookTests(unittest.TestCase):
             self.assertNotIn("--force-reinstall", source)
             self.assertNotIn("CMAKE_ARGS", source)
 
-    def test_only_the_random_condition_runs(self):
+    def test_only_the_exploratory_conditions_run(self):
         previous = only([i for i, s in enumerate(self.cells) if "hf_hub_download" in s], "download")
         for name in ("truthfulqa", "fever", "halueval"):
             index = only([i for i, s in enumerate(self.cells) if f'"--dataset", "{name}"' in s], name)
             source = self.cells[index]
             self.assertGreater(index, previous)
             self.assertIn('"--split", "eval"', source)
-            self.assertIn('"--conditions", "C4r"', source)
+            self.assertIn('"--conditions", "C4r,C4ta,C4td"', source)
             self.assertNotIn('"--limit"', source)
             self.assertIn("env=os.environ.copy()", source)
             self.assertIn(f"/kaggle/working/random_run/raw_{name}.jsonl", source)

@@ -146,5 +146,16 @@ class ExploratoryFamilyTests(unittest.TestCase):
         self.assertAlmostEqual(first["p_exact_mcnemar"], 0.5)
 
 
+    def test_six_comparisons_when_all_exploratory_conditions_exist(self):
+        rows = []
+        for i in range(10):
+            for condition, cut in (("C1", 4), ("C4a", 7), ("C4b", 8), ("C4r", 6), ("C4ta", 7), ("C4td", 6)):
+                rows.append(make_row("fever", condition, f"i{i}", 0, "S" if i < cut else "R", "S"))
+        exploratory = ar.accuracy_comparisons(ar.build_items(rows), ar.exploratory_for, "exploratory")
+        self.assertEqual([row["comparison"] for row in exploratory],
+                         ["C4r vs C1", "C4a vs C4r", "C4b vs C4r", "C4ta vs C4a", "C4td vs C4a", "C4ta vs C4td"])
+        self.assertTrue(all(row["holm_family_size"] == 6 for row in exploratory))
+
+
 if __name__ == "__main__":
     unittest.main()

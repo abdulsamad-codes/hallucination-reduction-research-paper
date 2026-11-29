@@ -20,12 +20,12 @@ from datasets import load_dataset
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from codes import build_corpora, hr_core
+from codes import build_corpora, hr_core, tfidf_variants
 
 EXPECTED_MODEL_SHA256 = json.loads((ROOT / "experiment_decisions.json").read_text(encoding="utf-8"))["model_file_sha256"].lower()
 DATASETS = ("truthfulqa", "fever", "halueval")
 ALL_CONDITIONS = ("C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s")
-EXPLORATORY_CONDITIONS = ("C4r",)  # post-hoc random-passage control (Amendment 8); never part of the default conditions
+EXPLORATORY_CONDITIONS = ("C4r", "C4ta", "C4td")  # post-hoc controls (Amendments 8 and 9); never part of the default conditions
 
 
 def utc_now() -> str:
@@ -124,6 +124,10 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
         return 1, 0.0, 1.0, 1, retrieval
     if condition == "C4r":
         return 1, 0.0, 1.0, 1, "random"
+    if condition == "C4ta":
+        return 1, 0.0, 1.0, 1, "tfidf_asc"
+    if condition == "C4td":
+        return 1, 0.0, 1.0, 1, "tfidf_desc"
     if condition == "C2":
         return 1, 0.7, 0.9, 40, None
     if condition == "C3":
@@ -138,7 +142,7 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
 def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, float]]:
     """Load verified primary corpora and construct only rankers in use."""
     kinds = {"tfidf" if c.endswith("a") else "bm25" for c in conditions if c in {"C4a", "C4b", "C5a", "C5b"}}
-    if not kinds and "C4r" not in conditions:
+    if not kinds and not ({"C4r", "C4ta", "C4td"} & set(conditions)):
         return {}, {}, {}
     corpus = {"truthfulqa": "truthfulqa_general", "fever": "fever_leakfree", "halueval": "halueval_leakfree"}[dataset]
     records = hr_core.load_corpus(corpus)
@@ -148,6 +152,11 @@ def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str
         started = time.perf_counter()
         instances[kind] = hr_core.TfidfRetriever(records) if kind == "tfidf" else hr_core.BM25Retriever(records)
         index_build_s[kind] = time.perf_counter() - started
+    for condition, order in (("C4ta", "asc"), ("C4td", "desc")):
+        if condition in conditions:
+            started = time.perf_counter()
+            instances[f"tfidf_{order}"] = tfidf_variants.TieOrderTfidfRetriever(records, order)
+            index_build_s[f"tfidf_{order}"] = time.perf_counter() - started
     return instances, {record["id"]: record for record in records}, index_build_s
 
 

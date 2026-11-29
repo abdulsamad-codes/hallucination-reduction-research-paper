@@ -33,8 +33,9 @@ VOTING = ("C3", "C5a", "C5b")
 COMPARISONS = [("C4a", "C1"), ("C4b", "C1"), ("C4a", "C4b"), ("C3", "C1"), ("C3", "C2"),
                ("C5a", "C4a"), ("C5b", "C4b"), ("C5a", "C5b")]
 EXTRA_COMPARISONS = {"halueval": [("C6", "C1"), ("C1s", "C1")]}
-CONDITION_ORDER = ["C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s", "C4r"]
-EXPLORATORY_COMPARISONS = [("C4r", "C1"), ("C4a", "C4r"), ("C4b", "C4r")]  # Amendment 8, post hoc
+CONDITION_ORDER = ["C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s", "C4r", "C4ta", "C4td"]
+EXPLORATORY_COMPARISONS = [("C4r", "C1"), ("C4a", "C4r"), ("C4b", "C4r"),
+                           ("C4ta", "C4a"), ("C4td", "C4a"), ("C4ta", "C4td")]  # Amendments 8 and 9, post hoc
 
 
 def comparisons_for(dataset: str) -> list[tuple[str, str]]:
@@ -43,7 +44,7 @@ def comparisons_for(dataset: str) -> list[tuple[str, str]]:
 
 
 def exploratory_for(dataset: str) -> list[tuple[str, str]]:
-    """Return the exploratory comparisons of Amendment 8 (the same for every dataset)."""
+    """Return the exploratory comparisons of Amendments 8 and 9 (the same for every dataset)."""
     return list(EXPLORATORY_COMPARISONS)
 
 
@@ -339,7 +340,7 @@ def main(argv: list[str] | None = None) -> None:
              "## Paired time differences (warm-up excluded, median, ms)",
              markdown_table(time_cmp_main, ["dataset", "comparison", "items", "end_to_end_median_diff_ms", "end_to_end_bootstrap_low", "end_to_end_bootstrap_high", "generation_median_diff_ms"]), ""]
     if acc_cmp_x:
-        parts += ["## Exploratory comparisons (Amendment 8, post hoc; own Holm family per dataset)",
+        parts += ["## Exploratory comparisons (Amendments 8 and 9, post hoc; own Holm family per dataset)",
                   markdown_table(acc_cmp_x, ["dataset", "comparison", "items", "accuracy_a", "accuracy_b", "difference", "bootstrap_low", "bootstrap_high", "help_a_right_b_wrong", "harm_a_wrong_b_right", "p_exact_mcnemar", "p_holm"]), ""]
     if swap:
         parts += ["## HaluEval swap consistency", json.dumps(swap), ""]
