@@ -1,0 +1,50 @@
+{
+  "truthfulqa": {
+    "items": 500,
+    "identical_ordered_list": 360,
+    "identical_set": 400,
+    "identical_rank1": 471,
+    "fraction_identical_ordered_list": 0.72,
+    "ties": {
+      "n_terms": 329279,
+      "cut_applies": true,
+      "cutoff_total_count": 6,
+      "terms_above_cutoff": 18298,
+      "terms_tied_at_cutoff": 3370,
+      "tied_terms_kept": 1702,
+      "tie_decides_selection": true
+    }
+  },
+  "fever": {
+    "items": 500,
+    "identical_ordered_list": 493,
+    "identical_set": 498,
+    "identical_rank1": 499,
+    "fraction_identical_ordered_list": 0.986,
+    "ties": {
+      "n_terms": 93458,
+      "cut_applies": true,
+      "cutoff_total_count": 2,
+      "terms_above_cutoff": 12437,
+      "terms_tied_at_cutoff": 10277,
+      "tied_terms_kept": 7563,
+      "tie_decides_selection": true
+    }
+  },
+  "halueval": {
+    "items": 500,
+    "identical_ordered_list": 350,
+    "identical_set": 403,
+    "identical_rank1": 463,
+    "fraction_identical_ordered_list": 0.7,
+    "ties": {
+      "n_terms": 271630,
+      "cut_applies": true,
+      "cutoff_total_count": 5,
+      "terms_above_cutoff": 17362,
+      "terms_tied_at_cutoff": 4000,
+      "tied_terms_kept": 2638,
+      "tie_decides_selection": true
+    }
+  }
+}
