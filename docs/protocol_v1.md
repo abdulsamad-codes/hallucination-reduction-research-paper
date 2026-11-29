@@ -107,3 +107,14 @@ The second pilot attempt on Kaggle (repository commit 5b647d1418817b5a210b2312ab
 3. C0 is not executed, as stated in Amendment 1, and is reported as an omission together with its reason.
 4. The full evaluation runs the eval split (500 items per dataset) with kaggle/full_notebook.ipynb at the commit tagged protocol-v1, on the pinned environment of Amendment 3 and one GPU, in three separate processes (one per dataset). The CPU latency subsample is fixed in a separate amendment before it is run.
 5. The tag protocol-v1 marks the commit that contains this amendment. After the tag no frozen item is changed without a new amendment.
+
+## Amendment 6 (CPU latency subsample)
+
+This amendment fixes the procedure of the CPU latency measurement announced in Amendment 2. It changes no frozen value of the model, prompts, seeds, samples, conditions or sampling parameters, and it is written before the measurement is run.
+
+1. The subsample consists of the first 20 items of the eval split of each dataset, in the order of data/eval_indices.json (60 items in total).
+2. The conditions measured are C1, C3, C4a, C4b, C5a and C5b, with the same prompts, retrievers, sampling parameters, seeds and answer parsing as in the full evaluation. The same runner (codes/run_eval.py) is used with n_gpu_layers=0.
+3. The measurement runs in a Kaggle notebook session without accelerator. The number of threads equals the number of logical CPUs of the session. The notebook stops if a GPU is visible. The CPU model, the number of CPUs, the memory, the package versions and the repository commit are recorded in env.json.
+4. Each dataset is run in a separate process. The first 5 generations of each process are flagged as warm-up and are excluded from the main time statistics (Amendment 5). Cold start is reported separately as the model load time, measured in a fresh process, and the latency of the first generation after load.
+5. Times are reported per item (end-to-end, as defined in Amendment 1) as medians with 95% bootstrap intervals, and as paired median differences for the comparisons of Amendment 5 that involve these conditions. Accuracy is not analysed on this subsample.
+6. The CPU measurement is descriptive. It does not replace the GPU times of the full evaluation.
