@@ -118,3 +118,7 @@ This amendment fixes the procedure of the CPU latency measurement announced in A
 4. Each dataset is run in a separate process. The first 5 generations of each process are flagged as warm-up and are excluded from the main time statistics (Amendment 5). Cold start is reported separately as the model load time, measured in a fresh process, and the latency of the first generation after load.
 5. Times are reported per item (end-to-end, as defined in Amendment 1) as medians with 95% bootstrap intervals, and as paired median differences for the comparisons of Amendment 5 that involve these conditions. Accuracy is not analysed on this subsample.
 6. The CPU measurement is descriptive. It does not replace the GPU times of the full evaluation.
+
+## Amendment 7 (CPU latency library version)
+
+This amendment changes no frozen value of the model, prompts, seeds, samples, conditions or sampling parameters. The prebuilt CPU wheels of llama-cpp-python are not published for version 0.3.37, the version used for the GPU runs. The CPU latency measurement of Amendment 6 therefore uses llama-cpp-python 0.3.38, installed from the prebuilt CPU wheel index, with the other packages, the model file, the prompts, the seeds and the runner unchanged. The library version is recorded in env.json. The CPU run is a timing measurement only: no accuracy claim is based on it, and its answers are compared with those of the GPU run on the same items as a consistency check.
