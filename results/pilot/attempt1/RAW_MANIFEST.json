@@ -1,0 +1,25 @@
+{
+  "description": "Raw result files (not stored in git); this manifest fixes their content.",
+  "files": {
+    "raw.jsonl": {
+      "bytes": 6388451,
+      "rows": 2950,
+      "sha256": "29dcbb3643c1b211b545312e35ae0e2bcc7745f839a30d167160592e64fce022"
+    },
+    "repro_forward.jsonl": {
+      "bytes": 77538,
+      "rows": 60,
+      "sha256": "a41c921c21874c4c4afb906f35d2065f9fdf1896d05b17b1c14517b1a4696efd"
+    },
+    "repro_fresh.jsonl": {
+      "bytes": 77542,
+      "rows": 60,
+      "sha256": "221d1c8bd4d5a85c8faeb2beac00f0b1114fdf556c9d7b368dc599779fdf3a7c"
+    },
+    "repro_reverse.jsonl": {
+      "bytes": 77537,
+      "rows": 60,
+      "sha256": "8e3a8febe36f7923436b080639c27b2c0195c9a39571c736af698d1930544c85"
+    }
+  }
+}
