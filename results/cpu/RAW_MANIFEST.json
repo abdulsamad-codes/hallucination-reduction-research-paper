@@ -1,0 +1,20 @@
+{
+  "description": "Raw result files (not stored in git); this manifest fixes their content.",
+  "files": {
+    "raw_fever.jsonl": {
+      "bytes": 642315,
+      "rows": 360,
+      "sha256": "9ae8b777db801a551c075d65fef0b7ed51d724072e434d20677a685dca001c39"
+    },
+    "raw_halueval.jsonl": {
+      "bytes": 868025,
+      "rows": 360,
+      "sha256": "d7ea50bc22c76e306ef35095d86a42262e6be161780f9fca4fb1a2f87565be68"
+    },
+    "raw_truthfulqa.jsonl": {
+      "bytes": 891697,
+      "rows": 360,
+      "sha256": "3f698f2ed346b5fcc62687ac1ddcd7b8709e5189aa2f47aef6e5daf5b807b0e7"
+    }
+  }
+}

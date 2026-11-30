@@ -24,3 +24,5 @@ models/
 !data/pilot_indices.json
 dist/
 results/full/raw_*.jsonl
+results/exploratory/raw_*.jsonl
+results/cpu/raw_*.jsonl

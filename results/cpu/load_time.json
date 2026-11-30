@@ -1,0 +1,7 @@
+{
+  "model_load_seconds": 2.7122442520001186,
+  "backend_kwargs": {
+    "n_gpu_layers": 0,
+    "n_threads": 4
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "repo_commit": "b7c4860693c66d983f38019ac021ee5ca73200de",
+  "prompt_manifest_sha256": "d3da1d6c582dc64c68aeee5f5807b38636fb42a80d6fcf515720d9c841ded45b",
+  "corpus_audit_sha256": "a79d986029931d2c75fa86fa203f6d04fcabd7a518dca38fcf9d2aa249851c93",
+  "model_sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+  "python_version": "3.13.18",
+  "llama_cpp_version": "0.3.38",
+  "gguf_version": "0.19.0",
+  "sklearn_version": "1.6.1",
+  "n_ctx": 2048,
+  "cuda_version": null,
+  "hardware": {
+    "nvidia_smi": {
+      "command": [
+        "nvidia-smi"
+      ],
+      "error": "FileNotFoundError: [Errno 2] No such file or directory: 'nvidia-smi'"
+    },
+    "lscpu_head": {
+      "command": [
+        "lscpu"
+      ],
+      "returncode": 0,
+      "stdout": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           46 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) CPU @ 2.20GHz\nCPU family:                              6\nModel:                                   79\nThread(s) per core:                      2\nCore(s) per socket:                      2",
+      "stderr": ""
+    }
+  },
+  "expected_model_sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+  "split": "eval",
+  "datasets": [
+    "truthfulqa"
+  ],
+  "backend": "llama",
+  "n_gpu_layers": 0,
+  "n_threads": 4,
+  "index_build_s": {
+    "truthfulqa": {
+      "bm25": 0.491946420999966,
+      "tfidf": 2.8306468379998933
+    }
+  },
+  "seed": 42,
+  "start_timestamp_utc": "2026-11-29T02:02:14.623478+00:00",
+  "end_timestamp_utc": "2026-11-29T03:15:44.888486+00:00",
+  "new_calls": 360
+}
