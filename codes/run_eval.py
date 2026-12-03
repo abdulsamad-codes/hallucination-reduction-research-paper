@@ -26,6 +26,7 @@ EXPECTED_MODEL_SHA256 = json.loads((ROOT / "experiment_decisions.json").read_tex
 DATASETS = ("truthfulqa", "fever", "halueval")
 ALL_CONDITIONS = ("C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s")
 EXPLORATORY_CONDITIONS = ("C4r", "C4ta", "C4td")  # post-hoc controls (Amendments 8 and 9); never part of the default conditions
+CONTROL_CONDITIONS = ("C4e",)  # post-hoc template-wording control; never part of the default conditions
 
 
 def utc_now() -> str:
@@ -109,7 +110,7 @@ def normalize_conditions(dataset: str, conditions: list[str] | None) -> tuple[st
     """Validate explicit condition selections and provide per-dataset defaults."""
     allowed = valid_conditions(dataset)
     selected = tuple(conditions) if conditions is not None else allowed
-    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS))
+    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS) - set(CONTROL_CONDITIONS))
     if invalid:
         raise ValueError(f"Unsupported condition(s) for {dataset}: {invalid}")
     if len(selected) != len(set(selected)):
@@ -122,6 +123,8 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
     if condition in {"C1", "C1s", "C4a", "C4b", "C6"}:
         retrieval = "tfidf" if condition == "C4a" else "bm25" if condition == "C4b" else None
         return 1, 0.0, 1.0, 1, retrieval
+    if condition == "C4e":
+        return 1, 0.0, 1.0, 1, None
     if condition == "C4r":
         return 1, 0.0, 1.0, 1, "random"
     if condition == "C4ta":
@@ -266,7 +269,9 @@ def run_experiment(
                 for condition in selected_conditions:
                     samples, temperature, top_p, top_k, retrieval_kind = condition_plan(condition)
                     retrieval_ms = None
-                    if condition == "C6":
+                    if condition == "C4e":
+                        passages = hr_core.no_passage_slots()
+                    elif condition == "C6":
                         passages = [{"id": "oracle:" + item["identity_sha256"], "text": build_corpora.as_text(item["knowledge"]), "rank": 1, "score": 1.0}]
                     elif retrieval_kind:
                         if retrieval_kind not in retrieval_cache:
@@ -297,8 +302,9 @@ def run_experiment(
                         if count + 16 > 2048:
                             raise AssertionError(f"Prompt token budget exceeded: {dataset}/{condition}/{count}")
                         tokenizer_prompt_tokens = count
-                    truncated = [{"id": passage["id"], "truncated": hr_core.truncate_passage(str(passage["text"]))[1]}
-                                 for passage in passages]
+                    truncated = ([] if condition == "C4e" else
+                                 [{"id": passage["id"], "truncated": hr_core.truncate_passage(str(passage["text"]))[1]}
+                                  for passage in passages])
                     for sample_index in range(samples):
                         if dry_run_check:
                             continue  # Check every rendered prompt without generating or writing fake result rows.
@@ -318,8 +324,9 @@ def run_experiment(
                                "rendered_prompt_sha256": prompt_hash,
                                "token_roundtrip_passed": True,
                                "qwen_tokenizer_prompt_tokens": tokenizer_prompt_tokens,
-                               "retrieved": [{key: value for key, value in passage.items() if key in {"id", "rank", "score"}}
-                                             for passage in passages],
+                               "retrieved": ([] if condition == "C4e" else
+                                             [{key: value for key, value in passage.items() if key in {"id", "rank", "score"}}
+                                              for passage in passages]),
                                "option_order": prompt_item.get("option_data", {}).get("options", []),
                                "option_swapped": prompt_item.get("option_data", {}).get("swapped"),
                                "truncated": truncated, "raw_output": output, "parsed_label": parsed,

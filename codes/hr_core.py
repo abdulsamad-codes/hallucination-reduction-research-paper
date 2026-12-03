@@ -187,10 +187,15 @@ def query_text(dataset: str, item: dict[str, Any]) -> str:
 
 def prompt_name(dataset: str, condition: str) -> str:
     """Map a dataset/condition pair onto its frozen prompt file."""
-    rag = condition.startswith("C4") or condition.startswith("C5") or condition == "C6"
+    rag = condition == "C4e" or condition.startswith("C4") or condition.startswith("C5") or condition == "C6"
     return {"truthfulqa": f"truthfulqa_{'rag' if rag else 'direct'}.txt",
             "fever": f"fever_{'rag' if rag else 'direct'}.txt",
             "halueval": "halueval_c6.txt" if condition == "C6" else f"halueval_{'rag' if rag else 'direct'}.txt"}[dataset]
+
+
+def no_passage_slots() -> list[dict[str, str]]:
+    """Supply C4e's fixed placeholder text for the three retrieval-template slots."""
+    return [{"text": "(no passage)"} for _ in range(3)]
 
 
 @lru_cache(maxsize=1)
