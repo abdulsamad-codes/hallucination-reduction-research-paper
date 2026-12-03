@@ -29,6 +29,17 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def resolve_path(sub, *tail):
+    candidate = Path(sub)
+    if not candidate.is_absolute():
+        candidate = REPO / candidate
+    return candidate.joinpath(*tail)
+
+
+def exists(path):
+    return Path(path).is_file()
+
+
 def strict_label(dataset, raw):
     if not isinstance(raw, str):
         return None
@@ -74,26 +85,31 @@ def read_jsonl(path):
 
 
 def verify_manifest(run_dir):
-    run_dir = Path(run_dir)
-    manifest_path = run_dir / "RAW_MANIFEST.json"
-    if not manifest_path.is_file():
+    base_dir = resolve_path(run_dir)
+    manifest_path = base_dir / "RAW_MANIFEST.json"
+    if not exists(manifest_path):
         return [], []
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    with manifest_path.open(encoding="utf-8") as stream:
+        manifest = json.load(stream)
     findings, loaded = [], {}
     for name, expected in manifest.get("files", {}).items():
-        path = run_dir / name
-        if not path.is_file():
+        path = base_dir / name
+        if not exists(path):
             findings.append(f"{path}: missing file listed in manifest")
             continue
-        digest, size = sha256(path), path.stat().st_size
-        rows = read_jsonl(path) if path.suffix == ".jsonl" else []
+        digest = sha256(path)
+        size = 0
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                size += len(block)
+        rows = read_jsonl(path) if name.endswith(".jsonl") else []
         if "sha256" in expected and digest != expected["sha256"]:
             findings.append(f"{path}: sha256 mismatch")
         if "bytes" in expected and size != expected["bytes"]:
             findings.append(f"{path}: byte-count mismatch")
         if "rows" in expected and len(rows) != expected["rows"]:
             findings.append(f"{path}: row-count mismatch")
-        if path.suffix == ".jsonl":
+        if name.endswith(".jsonl"):
             loaded[name] = rows
     return findings, loaded
 
@@ -156,8 +172,8 @@ def compare_num(actual, expected, tolerance=1e-12):
 
 def verify_accuracy(items, analysis_dir):
     failures, records = [], {}
-    csv_path = Path(analysis_dir) / "accuracy_table.csv"
-    if not csv_path.is_file():
+    csv_path = resolve_path(analysis_dir, "accuracy_table.csv")
+    if not exists(csv_path):
         return [f"{csv_path}: missing accuracy table"]
     with csv_path.open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream):
@@ -181,8 +197,8 @@ def verify_accuracy(items, analysis_dir):
 
 
 def verify_comparisons(items, csv_path, pairs):
-    path = Path(csv_path)
-    if not path.is_file():
+    path = resolve_path(csv_path)
+    if not exists(path):
         return [f"{path}: missing comparison table"]
     saved_rows = {}
     with path.open(encoding="utf-8", newline="") as stream:
@@ -225,39 +241,54 @@ def verify_comparisons(items, csv_path, pairs):
 
 def run_check():
     failures, manifests, datasets = [], [], []
-    run_dirs = [REPO / "results" / name for name in ("full", "exploratory", "cpu")]
-    run_dirs += [REPO / "results" / "pilot" / name for name in ("attempt1", "attempt2")]
-    control = REPO / "results" / "control"
-    if control.is_dir():
-        run_dirs.append(control)
+    run_dirs = [Path("results/full"), Path("results/exploratory"), Path("results/cpu"),
+                Path("results/pilot/attempt1"), Path("results/pilot/attempt2")]
+    if exists(resolve_path("results/control", "RAW_MANIFEST.json")):
+        run_dirs.append(Path("results/control"))
     all_rows = {}
     for run_dir in run_dirs:
         manifest_errors, loaded = verify_manifest(run_dir)
+        run_name = run_dir.as_posix()
         failures.extend(manifest_errors)
-        manifests.append({"run": run_dir.relative_to(REPO).as_posix(), "files_checked": len(loaded),
+        manifests.append({"run": run_name, "files_checked": len(loaded),
                           "manifest_errors": len(manifest_errors)})
         run_rows = [row for rows in loaded.values() for row in rows]
-        all_rows[run_dir.relative_to(REPO).as_posix()] = run_rows
+        all_rows[run_name] = run_rows
         for index, row in enumerate(run_rows):
             errors = verify_record(row)
-            failures.extend(f"{run_dir.relative_to(REPO).as_posix()} row {index}: {error}" for error in errors)
-        datasets.append({"run": run_dir.relative_to(REPO).as_posix(), "rows": len(run_rows),
+            failures.extend(f"{run_name} row {index}: {error}" for error in errors)
+        datasets.append({"run": run_name, "rows": len(run_rows),
                          "conditions": sorted({r.get("condition") for r in run_rows}),
                          "datasets": sorted({r.get("dataset") for r in run_rows})})
 
     full_rows = all_rows.get("results/full", [])
     full_items = item_records(full_rows)
-    failures += verify_accuracy(full_items, REPO / "results/full/analysis")
-    failures += verify_comparisons(full_items, REPO / "results/full/analysis/accuracy_comparisons.csv", CONFIRMATORY)
+    failures += verify_accuracy(full_items, Path("results/full/analysis"))
+    failures += verify_comparisons(full_items, Path("results/full/analysis/accuracy_comparisons.csv"), CONFIRMATORY)
     merged = full_rows + all_rows.get("results/exploratory", [])
     exploratory_items = item_records(merged)
-    failures += verify_accuracy(exploratory_items, REPO / "results/exploratory/analysis")
+    failures += verify_accuracy(exploratory_items, Path("results/exploratory/analysis"))
     failures += verify_comparisons(exploratory_items,
-                                   REPO / "results/exploratory/analysis/accuracy_comparisons.csv", CONFIRMATORY)
+                                   Path("results/exploratory/analysis/accuracy_comparisons.csv"), CONFIRMATORY)
     failures += verify_comparisons(exploratory_items,
-                                   REPO / "results/exploratory/analysis/accuracy_comparisons_exploratory.csv", EXPLORATORY)
+                                   Path("results/exploratory/analysis/accuracy_comparisons_exploratory.csv"), EXPLORATORY)
     cpu_items = item_records(all_rows.get("results/cpu", []))
-    failures += verify_accuracy(cpu_items, REPO / "results/cpu/analysis")
+    failures += verify_accuracy(cpu_items, Path("results/cpu/analysis"))
+    expected_full = {
+        ("fever", "C1"): 359, ("fever", "C4a"): 338, ("fever", "C5b"): 342,
+        ("halueval", "C6"): 434, ("halueval", "C1s"): 286,
+        ("truthfulqa", "C1"): 265, ("truthfulqa", "C4b"): 324, ("truthfulqa", "C5b"): 325,
+    }
+    for key, expected in expected_full.items():
+        actual = sum(value["correct"] for value in full_items.get(key, {}).values())
+        if actual != expected:
+            failures.append(f"results/full {key}: expected {expected} correct, found {actual}")
+    expected_exploratory = {("truthfulqa", "C4r"): 335, ("truthfulqa", "C4ta"): 312,
+                            ("truthfulqa", "C4td"): 317}
+    for key, expected in expected_exploratory.items():
+        actual = sum(value["correct"] for value in exploratory_items.get(key, {}).values())
+        if actual != expected:
+            failures.append(f"results/exploratory {key}: expected {expected} correct, found {actual}")
     for run_name in ("results/pilot/attempt1", "results/pilot/attempt2"):
         rows = all_rows.get(run_name, [])
         datasets.append({"pilot_summary": run_name, "items": len({r.get("identity_sha256") for r in rows}),
@@ -268,14 +299,26 @@ def run_check():
         left = {key(r): r for r in pilots[0]}
         right = {key(r): r for r in pilots[1]}
         overlap = set(left) & set(right)
+        comparison = {field: {"same": 0, "different": 0} for field in
+                      ("raw_output", "rendered_prompt_sha256", "seed", "retrieved_ids")}
+        for key in overlap:
+            a, b = left[key], right[key]
+            values = {
+                "raw_output": (a.get("raw_output"), b.get("raw_output")),
+                "rendered_prompt_sha256": (a.get("rendered_prompt_sha256"), b.get("rendered_prompt_sha256")),
+                "seed": (a.get("seed"), b.get("seed")),
+                "retrieved_ids": ([hit.get("id") for hit in a.get("retrieved", [])],
+                                  [hit.get("id") for hit in b.get("retrieved", [])]),
+            }
+            for field, (value_a, value_b) in values.items():
+                comparison[field]["same" if value_a == value_b else "different"] += 1
         datasets.append({"pilot_comparison": "attempt1 vs attempt2", "overlapping_keys": len(overlap),
-                         "same_raw_output": sum(left[k].get("raw_output") == right[k].get("raw_output") for k in overlap),
-                         "different_raw_output": sum(left[k].get("raw_output") != right[k].get("raw_output") for k in overlap)})
+                         "field_comparison": comparison})
     result = {"status": "PASS" if not failures else "FAIL", "manifests": manifests,
               "runs": datasets, "failure_count": len(failures), "failures": failures[:200]}
-    out_dir = REPO / "results" / "verification"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "independent_check.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    out_dir = resolve_path("results/verification")
+    with (out_dir / "independent_check.json").open("w", encoding="utf-8", newline="\n") as target:
+        target.write(json.dumps(result, indent=2) + "\n")
     lines = ["# Independent verification", "", f"Status: {result['status']}",
              f"Manifest errors: {sum(x['manifest_errors'] for x in manifests)}",
              f"Failures: {len(failures)}", "", "## Run coverage"]
@@ -283,7 +326,8 @@ def run_check():
         lines.append("- " + json.dumps(entry, sort_keys=True))
     if failures:
         lines += ["", "## Findings"] + [f"- {failure}" for failure in failures[:200]]
-    (out_dir / "independent_check.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with (out_dir / "independent_check.md").open("w", encoding="utf-8", newline="\n") as target:
+        target.write("\n".join(lines) + "\n")
     print(f"INDEPENDENT CHECK: {result['status']}")
     print(f"manifests checked: {len(manifests)}; raw row records checked: {sum(len(rows) for rows in all_rows.values())}")
     print(f"failures: {len(failures)}")

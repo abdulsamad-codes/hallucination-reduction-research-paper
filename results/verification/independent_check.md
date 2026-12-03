@@ -12,4 +12,4 @@ Failures: 0
 - {"conditions": ["C1", "C1s", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6"], "datasets": ["fever", "halueval", "truthfulqa"], "rows": 3130, "run": "results/pilot/attempt2"}
 - {"conditions": ["C1", "C1s", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6"], "items": 150, "pilot_summary": "results/pilot/attempt1", "rows": 3130}
 - {"conditions": ["C1", "C1s", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6"], "items": 150, "pilot_summary": "results/pilot/attempt2", "rows": 3130}
-- {"different_raw_output": 0, "overlapping_keys": 2950, "pilot_comparison": "attempt1 vs attempt2", "same_raw_output": 2950}
+- {"field_comparison": {"raw_output": {"different": 0, "same": 2950}, "rendered_prompt_sha256": {"different": 0, "same": 2950}, "retrieved_ids": {"different": 0, "same": 2950}, "seed": {"different": 0, "same": 2950}}, "overlapping_keys": 2950, "pilot_comparison": "attempt1 vs attempt2"}

@@ -43,6 +43,26 @@ class IndependentVerifierTests(unittest.TestCase):
             problems, _ = verify.verify_manifest(root)
             self.assertIn("row-count mismatch", problems[0])
 
+    def test_absolute_and_relative_directory_paths(self):
+        base = ROOT / "results" / "verification"
+        with tempfile.TemporaryDirectory(dir=base) as temp:
+            absolute = Path(temp)
+            content = b'{"row":1}\n'
+            raw = absolute / "raw.jsonl"
+            raw.write_bytes(content)
+            manifest = {"files": {"raw.jsonl": {"bytes": len(content), "rows": 1,
+                                                       "sha256": hashlib.sha256(content).hexdigest()}}}
+            (absolute / "RAW_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with (absolute / "accuracy_table.csv").open("w", newline="", encoding="utf-8") as stream:
+                csv.writer(stream).writerow(["dataset", "condition", "items", "correct", "accuracy",
+                                              "wilson_low", "wilson_high"])
+            relative = absolute.relative_to(ROOT)
+            for directory in (absolute, relative):
+                problems, loaded = verify.verify_manifest(directory)
+                self.assertEqual(problems, [])
+                self.assertEqual(len(loaded["raw.jsonl"]), 1)
+                self.assertEqual(verify.verify_accuracy({}, directory), [])
+
     def test_accuracy_and_comparison_math(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
