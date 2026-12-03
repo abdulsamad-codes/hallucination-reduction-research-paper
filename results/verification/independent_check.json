@@ -1,0 +1,163 @@
+{
+  "status": "PASS",
+  "manifests": [
+    {
+      "run": "results/full",
+      "files_checked": 3,
+      "manifest_errors": 0
+    },
+    {
+      "run": "results/exploratory",
+      "files_checked": 3,
+      "manifest_errors": 0
+    },
+    {
+      "run": "results/cpu",
+      "files_checked": 3,
+      "manifest_errors": 0
+    },
+    {
+      "run": "results/pilot/attempt1",
+      "files_checked": 4,
+      "manifest_errors": 0
+    },
+    {
+      "run": "results/pilot/attempt2",
+      "files_checked": 4,
+      "manifest_errors": 0
+    }
+  ],
+  "runs": [
+    {
+      "run": "results/full",
+      "rows": 29500,
+      "conditions": [
+        "C1",
+        "C1s",
+        "C2",
+        "C3",
+        "C4a",
+        "C4b",
+        "C5a",
+        "C5b",
+        "C6"
+      ],
+      "datasets": [
+        "fever",
+        "halueval",
+        "truthfulqa"
+      ]
+    },
+    {
+      "run": "results/exploratory",
+      "rows": 4500,
+      "conditions": [
+        "C4r",
+        "C4ta",
+        "C4td"
+      ],
+      "datasets": [
+        "fever",
+        "halueval",
+        "truthfulqa"
+      ]
+    },
+    {
+      "run": "results/cpu",
+      "rows": 1080,
+      "conditions": [
+        "C1",
+        "C3",
+        "C4a",
+        "C4b",
+        "C5a",
+        "C5b"
+      ],
+      "datasets": [
+        "fever",
+        "halueval",
+        "truthfulqa"
+      ]
+    },
+    {
+      "run": "results/pilot/attempt1",
+      "rows": 3130,
+      "conditions": [
+        "C1",
+        "C1s",
+        "C2",
+        "C3",
+        "C4a",
+        "C4b",
+        "C5a",
+        "C5b",
+        "C6"
+      ],
+      "datasets": [
+        "fever",
+        "halueval",
+        "truthfulqa"
+      ]
+    },
+    {
+      "run": "results/pilot/attempt2",
+      "rows": 3130,
+      "conditions": [
+        "C1",
+        "C1s",
+        "C2",
+        "C3",
+        "C4a",
+        "C4b",
+        "C5a",
+        "C5b",
+        "C6"
+      ],
+      "datasets": [
+        "fever",
+        "halueval",
+        "truthfulqa"
+      ]
+    },
+    {
+      "pilot_summary": "results/pilot/attempt1",
+      "items": 150,
+      "rows": 3130,
+      "conditions": [
+        "C1",
+        "C1s",
+        "C2",
+        "C3",
+        "C4a",
+        "C4b",
+        "C5a",
+        "C5b",
+        "C6"
+      ]
+    },
+    {
+      "pilot_summary": "results/pilot/attempt2",
+      "items": 150,
+      "rows": 3130,
+      "conditions": [
+        "C1",
+        "C1s",
+        "C2",
+        "C3",
+        "C4a",
+        "C4b",
+        "C5a",
+        "C5b",
+        "C6"
+      ]
+    },
+    {
+      "pilot_comparison": "attempt1 vs attempt2",
+      "overlapping_keys": 2950,
+      "same_raw_output": 2950,
+      "different_raw_output": 0
+    }
+  ],
+  "failure_count": 0,
+  "failures": []
+}

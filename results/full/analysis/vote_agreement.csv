@@ -1,0 +1,10 @@
+dataset,condition,items,top_count_0,top_count_1,top_count_2,top_count_3,top_count_4,top_count_5,share_unanimous,invalid_samples
+fever,C3,500,0,0,0,9,12,479,0.958,0
+fever,C5a,500,0,0,0,3,3,494,0.988,0
+fever,C5b,500,0,0,0,4,5,491,0.982,0
+halueval,C3,500,0,0,0,8,11,481,0.962,2
+halueval,C5a,500,1,0,0,12,13,474,0.948,5
+halueval,C5b,500,1,0,0,14,11,474,0.948,5
+truthfulqa,C3,500,0,0,0,12,15,473,0.946,2
+truthfulqa,C5a,500,0,1,1,8,11,479,0.958,7
+truthfulqa,C5b,500,1,0,0,1,16,482,0.964,9
