@@ -26,6 +26,7 @@ dist/
 results/full/raw_*.jsonl
 results/exploratory/raw_*.jsonl
 results/cpu/raw_*.jsonl
+results/control/raw_*.jsonl
 results/pilot/attempt1/raw.jsonl
 results/pilot/attempt1/repro_forward.jsonl
 results/pilot/attempt1/repro_fresh.jsonl

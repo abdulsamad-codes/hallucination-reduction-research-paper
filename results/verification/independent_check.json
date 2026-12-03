@@ -25,6 +25,11 @@
       "run": "results/pilot/attempt2",
       "files_checked": 4,
       "manifest_errors": 0
+    },
+    {
+      "run": "results/control",
+      "files_checked": 3,
+      "manifest_errors": 0
     }
   ],
   "runs": [
@@ -112,6 +117,18 @@
         "C5a",
         "C5b",
         "C6"
+      ],
+      "datasets": [
+        "fever",
+        "halueval",
+        "truthfulqa"
+      ]
+    },
+    {
+      "run": "results/control",
+      "rows": 1500,
+      "conditions": [
+        "C4e"
       ],
       "datasets": [
         "fever",

@@ -1,0 +1,36 @@
+{
+  "description": "Amendment 10 C4e control outputs; hashes cover downloaded bytes.",
+  "files": {
+    "raw_fever.jsonl.meta.json": {
+      "bytes": 3915,
+      "sha256": "3a39db8596802022642b5b72b4bb8a638b030e6ee2118919ff8eecdc348887bc"
+    },
+    "raw_halueval.jsonl": {
+      "bytes": 698422,
+      "sha256": "96d234ebc9d3ce3386d6beb3044cee30b2f29c3ef2d4ccb0103353a386b0eb22",
+      "rows": 500
+    },
+    "raw_halueval.jsonl.meta.json": {
+      "bytes": 3921,
+      "sha256": "0295477bb7d6f76f299583df8389c72082fce1e1358bfcd68c5ed5c94041378a"
+    },
+    "env.json": {
+      "bytes": 888,
+      "sha256": "b3aabacd244904ccc38c89c97c56e91fffa3a48516f1778b60e46e17f2704c90"
+    },
+    "raw_truthfulqa.jsonl.meta.json": {
+      "bytes": 3925,
+      "sha256": "86bb0911d5f555ee2aae8fcb8e9800699476ed1a0669662cbee2f1ff1f796c6b"
+    },
+    "raw_truthfulqa.jsonl": {
+      "bytes": 818821,
+      "sha256": "8d53a08da8e6ad1e06084b9f7daee35657f523a102f7d5a78587167e48334fa6",
+      "rows": 500
+    },
+    "raw_fever.jsonl": {
+      "bytes": 567138,
+      "sha256": "345092e2feeceef9cae6217ca1ba6459400ea262bad6b9744c6c88b136b5ba75",
+      "rows": 500
+    }
+  }
+}
