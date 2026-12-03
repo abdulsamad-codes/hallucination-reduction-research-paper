@@ -143,3 +143,13 @@ This amendment adds two exploratory conditions and extends the exploratory famil
 3. The conditions run on the 500 eval items of each dataset in the Kaggle GPU setting of Amendment 3, together with C4r of Amendment 8.
 4. The exploratory family of each dataset, with the Holm adjustment within the family, contains six comparisons: C4r vs C1, C4a vs C4r, C4b vs C4r, C4ta vs C4a, C4td vs C4a and C4ta vs C4td. This replaces the three comparisons listed in Amendment 8. The family is never combined with the confirmatory family of Amendment 5. The accuracies of C4a, C4ta and C4td are also reported side by side as the sensitivity of the TF-IDF results to the tie order.
 5. Because these conditions were defined after the main results were seen, they are reported as post hoc in the paper.
+
+## Amendment 10 (exploratory template-wording control, added after the main and exploratory results)
+
+This amendment adds one exploratory condition after the full evaluation and the exploratory runs of Amendments 8 and 9 were completed and analysed. It changes no frozen value of the confirmatory evaluation and no result of it.
+
+1. Motivation. In the control of Amendment 8, passages drawn at random from the corpus (C4r) gave TruthfulQA accuracy at least as high as retrieved passages. The retrieval prompt template differs from the direct template by an extra instruction sentence and a passage block, so the difference between C4r and C1 can come from the passage content, the presence of a passage block, or the instruction wording. This control removes the passage content and keeps the template.
+2. Condition C4e. One greedy sample (temperature 0, top_p 1, top_k 1) with the retrieval prompt template of the dataset (the template of C4a), in which each of the three passage slots is filled with the fixed string "(no passage)". No retrieval is performed and no corpus is used. Prompt rendering, parsing and scoring are those of C4a. C4e is never part of the default conditions of the runner.
+3. C4e runs on the 500 eval items of each dataset in the Kaggle GPU setting of Amendment 3, in three separate processes.
+4. Three comparisons form one exploratory family per dataset with the Holm adjustment: C4e vs C1, C4r vs C4e and C4a vs C4e. This family is separate from the families of Amendments 5, 8 and 9 and is never combined with them.
+5. Because the condition was defined after the main results were seen, it is reported as post hoc in the paper.
