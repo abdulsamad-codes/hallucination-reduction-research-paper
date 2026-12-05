@@ -1,0 +1,150 @@
+"""Generate the three Amendment 11 Kaggle notebooks without executing them."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import make_notebook as base  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+
+COMMON = r'''import hashlib, json, os, sys, subprocess, importlib.metadata as md
+from pathlib import Path
+repo = Path("/kaggle/working/repo")
+run_dir = Path(OUTPUT_DIR)
+run_dir.mkdir(parents=True, exist_ok=True)
+decision = json.loads((repo / "experiment_decisions.json").read_text())
+model = Path("/kaggle/working/models/qwen2.5-3b-instruct-q4_k_m.gguf")
+model_sha = hashlib.sha256(model.read_bytes()).hexdigest()
+assert model_sha == "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d", model_sha
+commit = (repo / "REPO_COMMIT.txt").read_text().strip()
+print("commit:", commit, "model sha256: PASS", model_sha, "GPU:", GPU_CSV)
+'''
+
+def run_cell(dataset, conditions, out_dir, limit=None, sanity=False):
+    name = f"raw_{dataset}_{'sanity' if sanity else 'eval'}.jsonl"
+    args = f'"--conditions", "{conditions}", '
+    lim = f'"--limit", "{limit}", ' if limit else ""
+    return f'''repo = Path("/kaggle/working/repo")
+raw = Path("{out_dir}/{name}")
+command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", "{dataset}", {args}{lim}"--model-path", str(model), "--out", str(raw), "--backend", "llama"]
+code, output = run_streaming(command, cwd=repo, env=os.environ.copy())
+if code: raise RuntimeError("run failed for {dataset}: see output")
+if {str(sanity)}:
+    rows = [json.loads(line) for line in raw.read_text().splitlines()]
+    print("SANITY RAW OUTPUT:", rows[0]["raw_output"] if rows else "<no rows>")
+'''
+
+def finish(out_dir, rawnames):
+    return f'''versions = {{}}
+for package in ("llama-cpp-python", "numpy", "scikit-learn", "pandas", "datasets", "gguf", "jinja2", "huggingface-hub"):
+    try: versions[package] = md.version(package)
+    except md.PackageNotFoundError: versions[package] = None
+counts = {{}}
+for filename in {rawnames!r}:
+    path = Path("{out_dir}") / filename
+    if path.exists():
+        for row in (json.loads(line) for line in path.read_text().splitlines() if line.strip()):
+            key = row["condition"]
+            counts[key] = counts.get(key, 0) + 1
+print("COMMIT", commit, "VERSIONS", json.dumps(versions), "GPU", GPU_CSV, "MODEL SHA256 PASS", model_sha)
+print("ROW COUNTS PER CONDITION", json.dumps(counts, sort_keys=True))
+'''
+
+SETUP = [
+    ("code", "GPU preflight, streaming logs and CUDA runtime helpers (original setup).", base.HELPERS),
+    ("code", "Unpack the uploaded repository bundle and record its commit (original setup).", base.UNPACK),
+    ("code", "Install the pinned llama-cpp-python 0.3.37 CUDA 12.4 GPU wheel (original setup).", base.INSTALL),
+    ("code", "Download the frozen model, verify SHA-256 and link it into the repository (original setup).", base.MODEL),
+    ("code", "Run repository tests in Kaggle before generation (original setup).", base.UNIT_TESTS),
+]
+
+S1_TIMING = r'''run_checked([sys.executable, "-m", "pip", "install", "rank_bm25"])
+sys.path.insert(0, str(repo))
+from codes import build_corpora, run_eval, hr_core
+from rank_bm25 import BM25Okapi
+import statistics, time
+timing = {}
+for dataset in run_eval.DATASETS:
+    records = hr_core.load_corpus({"truthfulqa":"truthfulqa_gold_included", "fever":"fever_gold_included", "halueval":"halueval_gold_included"}[dataset])
+    items = run_eval.load_indexed_items("eval", dataset)[:500]
+    ours = hr_core.BM25Retriever(records)
+    reference = BM25Okapi([record["text"].lower().split() for record in records])
+    ours_ms, ref_ms = [], []
+    for item in items:
+        query = hr_core.query_text(dataset, item)
+        start = time.perf_counter(); ours.retrieve(query, top_k=3); ours_ms.append((time.perf_counter()-start)*1000)
+        start = time.perf_counter(); reference.get_top_n(query.lower().split(), [r["id"] for r in records], n=3); ref_ms.append((time.perf_counter()-start)*1000)
+    def summary(values):
+        q1, med, q3 = statistics.quantiles(values, n=4, method="inclusive")[:3]
+        return {"median_ms": med, "iqr_ms": q3-q1, "queries": len(values)}
+    timing[dataset] = {"project_bm25": summary(ours_ms), "rank_bm25": summary(ref_ms)}
+(run_dir / "bm25_timing.json").write_text(json.dumps(timing, indent=2)+"\n")
+print(json.dumps(timing, indent=2))
+'''
+
+S1_MANIFEST = r'''import hashlib
+audit = json.loads((repo / "results/pilot/corpus_audit.json").read_text())
+manifest = {name: {"sha256": value["jsonl_sha256"], "units": value.get("records", value.get("units"))}
+            for name, value in audit["corpora"].items() if "gold_included" in name}
+(run_dir / "gold_corpus_manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
+print(json.dumps(manifest, indent=2))
+archive = shutil.make_archive("/kaggle/working/s1_gold_pools", "zip", root_dir=run_dir)
+print("OUTPUT ZIP", archive)
+'''
+
+S1_PARTS = [("markdown", None, "# S1 — Gold-included corpora\nGPU T4, Internet On, persistent session; 500 eval items per dataset. Run the sanity cell before the long jobs.")]
+S1_PARTS += SETUP
+S1_PARTS += [("code", "Create output folder and build gold-included corpora.", 'OUTPUT_DIR = "/kaggle/working/s1_gold_pools"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)\nrepo = Path("/kaggle/working/repo")\ncode, output = run_streaming([sys.executable, "codes/build_corpora.py"], cwd=repo, env=os.environ.copy())\nif code: raise RuntimeError("corpus build failed")'),
+             ("code", "Install rank_bm25 and compare BM25 query timings on 500 queries per dataset.", S1_TIMING)]
+S1_PARTS.insert(len(SETUP) + 2, ("code", "Confirm commit, model hash and output context.", COMMON))
+S1_PARTS += [("code", "Sanity run: three TruthfulQA C4ag items; inspect raw output before continuing.", run_cell("truthfulqa", "C4ag", "/kaggle/working/s1_gold_pools", 3, True))]
+for dataset in ("truthfulqa", "fever", "halueval"):
+    S1_PARTS.append(("code", f"C4ag and C4bg on all 500 {dataset} items (resumable).", run_cell(dataset, "C4ag,C4bg", "/kaggle/working/s1_gold_pools")))
+S1_PARTS += [("code", "Optional C4ta/C4td exact-match check against uploaded exploratory raw files; missing inputs skip this cell only.", r'''EXPLORATORY_RAW_DIR = Path("/kaggle/input/hr-exploratory-raw")
+expected_raw = [EXPLORATORY_RAW_DIR / name for name in ("raw_truthfulqa.jsonl", "raw_fever.jsonl", "raw_halueval.jsonl")]
+if not EXPLORATORY_RAW_DIR.is_dir() or not all(path.is_file() for path in expected_raw):
+    print("Upload the exploratory raw files as a private Kaggle dataset named hr-exploratory-raw, then add it to this notebook")
+    report = {"status": "skipped", "directory": str(EXPLORATORY_RAW_DIR), "expected": [p.name for p in expected_raw]}
+else:
+    hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in expected_raw}
+    code, output = run_streaming([sys.executable, "codes/check_tfidf_determinism.py", "--raw", *map(str, expected_raw)], cwd=repo, env=os.environ.copy())
+    if code: raise RuntimeError("determinism check failed")
+    report = {"status": "complete", "input_sha256": hashes, "exact_match_output": output}
+(run_dir / "tfidf_determinism.json").write_text(json.dumps(report, indent=2)+"\n")
+print(json.dumps(report, indent=2))'''),
+              ("code", "Write hashes-only corpus manifest and zip results plus JSON reports.", S1_MANIFEST),
+              ("code", "Print final commit, package versions, GPU, model check and condition row counts.", finish("/kaggle/working/s1_gold_pools", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")]))]
+
+S2_PARTS = [("markdown", None, "# S2 — Voting robustness\nGPU T4, Internet On, persistent session; 500 eval items per dataset. Each dataset is a separate resume-safe process.")] + SETUP
+S2_PARTS.append(("code", "Create output folder and record selected run setup.", 'OUTPUT_DIR = "/kaggle/working/s2_voting"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)'))
+S2_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMON))
+S2_PARTS.append(("code", "Sanity run: three TruthfulQA C3r1 items; inspect raw output before continuing.", run_cell("truthfulqa", "C3r1", "/kaggle/working/s2_voting", 3, True)))
+for dataset in ("truthfulqa", "fever", "halueval"):
+    S2_PARTS.append(("code", f"Run five voting-robustness conditions on all 500 {dataset} items; existing rows resume automatically.", run_cell(dataset, "C3r1,C3r2,C3t1,C3kv,C5bkv", "/kaggle/working/s2_voting")))
+S2_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", finish("/kaggle/working/s2_voting", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")])) )
+S2_PARTS.append(("code", "Zip the resumable voting outputs.", 'archive = shutil.make_archive("/kaggle/working/s2_voting", "zip", root_dir=run_dir)\nprint("OUTPUT ZIP", archive)'))
+
+S3_PARTS = [("markdown", None, "# S3 — Chain-of-thought\nSet DATASET below to one of truthfulqa, fever, halueval. Run this notebook once per dataset. GPU T4, Internet On, persistent session.")] + SETUP
+S3_PARTS.append(("code", "Choose one dataset for this run.", 'DATASET = "truthfulqa"\nif DATASET not in {"truthfulqa", "fever", "halueval"}: raise ValueError("DATASET must be truthfulqa, fever, or halueval")\nOUTPUT_DIR = f"/kaggle/working/s3_cot_{DATASET}"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)'))
+S3_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMON))
+S3_PARTS.append(("code", "Sanity run: three C1cot items for DATASET; inspect raw output before continuing.", r'''raw = run_dir / f"raw_{DATASET}_sanity.jsonl"
+command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", DATASET, "--conditions", "C1cot", "--limit", "3", "--model-path", str(model), "--out", str(raw), "--backend", "llama"]
+code, output = run_streaming(command, cwd=repo, env=os.environ.copy())
+if code: raise RuntimeError("sanity run failed")
+rows = [json.loads(line) for line in raw.read_text().splitlines()]
+print("SANITY RAW OUTPUT:", rows[0]["raw_output"] if rows else "<no rows>")'''))
+S3_PARTS.append(("code", "Run C1cot then C3cot for the selected dataset; resume existing rows.", r'''for condition in ("C1cot", "C3cot"):
+    raw = run_dir / f"raw_{DATASET}_{condition}.jsonl"
+    command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", DATASET, "--conditions", condition,
+               "--model-path", str(model), "--out", str(raw), "--backend", "llama"]
+    code, output = run_streaming(command, cwd=repo, env=os.environ.copy())
+    if code: raise RuntimeError(f"{condition} failed; see output")'''))
+S3_PARTS.append(("code", "Archive this dataset's CoT results.", 'archive = shutil.make_archive(f"/kaggle/working/s3_cot_{DATASET}", "zip", root_dir=run_dir)\nprint("OUTPUT ZIP", archive)'))
+S3_FINISH = finish("/kaggle/working/s3_cot_truthfulqa", ["raw_truthfulqa_C1cot.jsonl", "raw_truthfulqa_C3cot.jsonl"])
+S3_FINISH = S3_FINISH.replace('Path("/kaggle/working/s3_cot_truthfulqa")', 'Path(f"/kaggle/working/s3_cot_{DATASET}")')
+S3_FINISH = S3_FINISH.replace("'raw_truthfulqa_C1cot.jsonl'", 'f"raw_{DATASET}_C1cot.jsonl"').replace("'raw_truthfulqa_C3cot.jsonl'", 'f"raw_{DATASET}_C3cot.jsonl"')
+S3_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", S3_FINISH))
+
+for filename, parts in (("s1_gold_pools.ipynb", S1_PARTS), ("s2_voting.ipynb", S2_PARTS), ("s3_cot.ipynb", S3_PARTS)):
+    base.write_notebook(ROOT / "kaggle" / filename, parts)
+    print("wrote kaggle/" + filename)
