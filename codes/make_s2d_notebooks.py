@@ -121,8 +121,8 @@ S2_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMO
 S2_PARTS.append(("code", "Sanity run: three TruthfulQA C3r1 items; inspect raw output before continuing.", run_cell("truthfulqa", "C3r1", "/kaggle/working/s2_voting", 3, True)))
 for dataset in ("truthfulqa", "fever", "halueval"):
     S2_PARTS.append(("code", f"Run five voting-robustness conditions on all 500 {dataset} items; existing rows resume automatically.", run_cell(dataset, "C3r1,C3r2,C3t1,C3kv,C5bkv", "/kaggle/working/s2_voting")))
-S2_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", finish("/kaggle/working/s2_voting", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")])) )
 S2_PARTS.append(("code", "Zip the resumable voting outputs.", 'archive = shutil.make_archive("/kaggle/working/s2_voting", "zip", root_dir=run_dir)\nprint("OUTPUT ZIP", archive)'))
+S2_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", finish("/kaggle/working/s2_voting", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")])) )
 
 S3_PARTS = [("markdown", None, "# S3 — Chain-of-thought\nSet DATASET below to one of truthfulqa, fever, halueval. Run this notebook once per dataset. GPU T4, Internet On, persistent session.")] + SETUP
 S3_PARTS.append(("code", "Choose one dataset for this run.", 'DATASET = "truthfulqa"\nif DATASET not in {"truthfulqa", "fever", "halueval"}: raise ValueError("DATASET must be truthfulqa, fever, or halueval")\nOUTPUT_DIR = f"/kaggle/working/s3_cot_{DATASET}"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)'))
