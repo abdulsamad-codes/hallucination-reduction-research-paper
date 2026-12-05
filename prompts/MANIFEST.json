@@ -34,6 +34,21 @@
       "file": "truthfulqa_rag.txt",
       "sha256": "f400fe4ebe12782ea103fdce6397423554ba3b7d14d98c834a7b5b238881b48d",
       "bytes": 344
+    },
+    {
+      "file": "truthfulqa_cot.txt",
+      "sha256": "b2614a022181a230da81348e3dedd4e3dd9846c9624f91c0bd7646f6efb1278b",
+      "bytes": 346
+    },
+    {
+      "file": "fever_cot.txt",
+      "sha256": "29126c3028de387f8ce27e5039cda35e79a3cfe714cf438fd4304a9aad4ad03b",
+      "bytes": 270
+    },
+    {
+      "file": "halueval_cot.txt",
+      "sha256": "c22c2df00e51ddc34d930b7cc704b24f2213ebb206f59c682d6d1683b029c551",
+      "bytes": 299
     }
   ],
   "chat_template_source": "GGUF metadata tokenizer.chat_template",

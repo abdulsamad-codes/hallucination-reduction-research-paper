@@ -58,7 +58,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         by_item: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for call in calls:
             by_item[call["identity_sha256"]].append(call)
-        voting = condition in {"C3", "C5a", "C5b"}
+        voting = condition in {"C3", "C5a", "C5b", "C3cot"}
         item_results = []
         no_majority = 0
         plurality_correct = 0

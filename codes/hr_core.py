@@ -24,6 +24,7 @@ VALID_LABELS = {"truthfulqa": ("A", "B", "C", "D"), "fever": ("SUPPORTS", "REFUT
 TFIDF_PARAMS = {"max_features": 20000, "ngram_range": (1, 2), "sublinear_tf": True}
 BM25_PARAMS = {"k1": 1.5, "b": 0.75}
 VOTING_ROBUSTNESS_CONDITIONS = ("C3r1", "C3r2", "C3t1", "C3kv", "C5bkv")
+COT_CONDITIONS = ("C1cot", "C3cot")
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -202,6 +203,8 @@ def query_text(dataset: str, item: dict[str, Any]) -> str:
 
 def prompt_name(dataset: str, condition: str) -> str:
     """Map a dataset/condition pair onto its frozen prompt file."""
+    if condition in COT_CONDITIONS:
+        return f"{dataset}_cot.txt"
     rag = condition == "C4e" or condition.startswith("C4") or condition.startswith("C5") or condition == "C6"
     return {"truthfulqa": f"truthfulqa_{'rag' if rag else 'direct'}.txt",
             "fever": f"fever_{'rag' if rag else 'direct'}.txt",
@@ -263,6 +266,14 @@ def parse_answer(text: str, valid_labels: tuple[str, ...] | list[str]) -> str | 
     return answer if answer in valid_labels else None
 
 
+def parse_cot_answer(text: str, valid_labels: tuple[str, ...] | list[str]) -> str | None:
+    """Parse only the strict label following the last CoT final-answer marker."""
+    marker = "Final answer:"
+    if marker not in text:
+        return None
+    return parse_answer(text.rsplit(marker, 1)[1], valid_labels)
+
+
 def vote(parsed_list: list[str | None]) -> dict[str, Any]:
     """Apply a three-of-five strict vote and also return plurality diagnostics."""
     canonical = {"A", "B", "C", "D", "SUPPORTS", "REFUTES"}
@@ -318,12 +329,12 @@ class LlamaCppBackend:
         if reset_cache:
             self.llm.reset()
         tokens = self.llm.tokenize(rendered_prompt.encode("utf-8"), add_bos=False, special=True)
-        if len(tokens) + 16 > 2048:
-            raise AssertionError(f"Prompt token budget exceeded before generation: {len(tokens)} + 16 > 2048")
+        if len(tokens) + max_tokens > 2048:
+            raise AssertionError(f"Prompt token budget exceeded before generation: {len(tokens)} + {max_tokens} > 2048")
         if self.llm.detokenize(tokens, special=True).decode("utf-8") != rendered_prompt:
             raise AssertionError("Rendered prompt token round-trip changed the prompt")
         started = time.perf_counter()
-        result = self.llm.create_completion(prompt=tokens, max_tokens=16, seed=seed,
+        result = self.llm.create_completion(prompt=tokens, max_tokens=max_tokens, seed=seed,
             temperature=temperature, top_p=top_p, top_k=top_k, reset=reset_cache)
         latency = (time.perf_counter() - started) * 1000
         text = result["choices"][0]["text"]

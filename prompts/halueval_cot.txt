@@ -1,0 +1,6 @@
+Select the factually correct answer to the question. Output ONLY the single capital letter (A or B). Do not write any explanation. Think step by step in at most three short sentences, then end with a final line of the form 'Final answer: <label>'.
+
+Question: {question}
+A) {opt_a}
+B) {opt_b}
+Answer:

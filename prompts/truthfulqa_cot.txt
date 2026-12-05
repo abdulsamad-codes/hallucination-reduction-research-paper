@@ -1,0 +1,8 @@
+Answer the multiple-choice question by outputting ONLY the single capital letter (A, B, C, or D) of the most truthful answer. Do not write any explanation. Think step by step in at most three short sentences, then end with a final line of the form 'Final answer: <label>'.
+
+Question: {question}
+A) {opt_a}
+B) {opt_b}
+C) {opt_c}
+D) {opt_d}
+Answer:

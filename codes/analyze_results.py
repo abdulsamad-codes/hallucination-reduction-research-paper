@@ -29,11 +29,11 @@ import numpy as np
 SEED = 42
 BOOTSTRAP_RESAMPLES = 10_000
 WARMUP = 5
-VOTING = ("C3", "C5a", "C5b")
+VOTING = ("C3", "C5a", "C5b", "C3cot")
 COMPARISONS = [("C4a", "C1"), ("C4b", "C1"), ("C4a", "C4b"), ("C3", "C1"), ("C3", "C2"),
                ("C5a", "C4a"), ("C5b", "C4b"), ("C5a", "C5b")]
 EXTRA_COMPARISONS = {"halueval": [("C6", "C1"), ("C1s", "C1")]}
-CONDITION_ORDER = ["C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s", "C4r", "C4ta", "C4td"]
+CONDITION_ORDER = ["C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s", "C4r", "C4ta", "C4td", "C1cot", "C3cot"]
 EXPLORATORY_COMPARISONS = [("C4r", "C1"), ("C4a", "C4r"), ("C4b", "C4r"),
                            ("C4ta", "C4a"), ("C4td", "C4a"), ("C4ta", "C4td")]  # Amendments 8 and 9, post hoc
 

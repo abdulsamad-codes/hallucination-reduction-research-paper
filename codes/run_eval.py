@@ -30,6 +30,7 @@ CONTROL_CONDITIONS = ("C4e",)  # post-hoc template-wording control; never part o
 GOLD_CORPUS_CONDITIONS = ("C4ag", "C4bg")  # Amendment 11; explicitly selected, never defaults
 VOTING_ROBUSTNESS_CONDITIONS = hr_core.VOTING_ROBUSTNESS_CONDITIONS
 STATE_REUSE_CONDITIONS = {"C3kv", "C5bkv"}
+COT_CONDITIONS = hr_core.COT_CONDITIONS
 
 
 def utc_now() -> str:
@@ -124,7 +125,7 @@ def normalize_conditions(dataset: str, conditions: list[str] | None) -> tuple[st
     """Validate explicit condition selections and provide per-dataset defaults."""
     allowed = valid_conditions(dataset)
     selected = tuple(conditions) if conditions is not None else allowed
-    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS) - set(CONTROL_CONDITIONS) - set(GOLD_CORPUS_CONDITIONS) - set(VOTING_ROBUSTNESS_CONDITIONS))
+    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS) - set(CONTROL_CONDITIONS) - set(GOLD_CORPUS_CONDITIONS) - set(VOTING_ROBUSTNESS_CONDITIONS) - set(COT_CONDITIONS))
     if invalid:
         raise ValueError(f"Unsupported condition(s) for {dataset}: {invalid}")
     if len(selected) != len(set(selected)):
@@ -139,6 +140,10 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
         return 1, 0.0, 1.0, 1, retrieval
     if condition == "C4e":
         return 1, 0.0, 1.0, 1, None
+    if condition == "C1cot":
+        return 1, 0.0, 1.0, 1, None
+    if condition == "C3cot":
+        return 5, 0.7, 0.9, 40, None
     if condition in GOLD_CORPUS_CONDITIONS:
         return 1, 0.0, 1.0, 1, "gold_tfidf" if condition == "C4ag" else "gold_bm25"
     if condition == "C4r":
@@ -162,6 +167,11 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
     if condition == "C5bkv":
         return 5, 0.7, 0.9, 40, "bm25"
     raise ValueError(f"Unknown condition: {condition}")
+
+
+def generation_max_tokens(condition: str) -> int:
+    """Use the longer completion budget only for chain-of-thought conditions."""
+    return 192 if condition in COT_CONDITIONS else 16
 
 
 def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, float]]:
@@ -304,6 +314,7 @@ def run_experiment(
                 retrieval_cache: dict[str, tuple[list[dict[str, Any]], float]] = {}
                 for condition in selected_conditions:
                     samples, temperature, top_p, top_k, retrieval_kind = condition_plan(condition)
+                    max_tokens = generation_max_tokens(condition)
                     retrieval_ms = None
                     if condition == "C4e":
                         passages = hr_core.no_passage_slots()
@@ -335,7 +346,7 @@ def run_experiment(
                     tokenizer_prompt_tokens = None
                     if tokenizer is not None:
                         count = len(tokenizer.encode(rendered, add_special_tokens=False))
-                        if count + 16 > 2048:
+                        if count + max_tokens > 2048:
                             raise AssertionError(f"Prompt token budget exceeded: {dataset}/{condition}/{count}")
                         tokenizer_prompt_tokens = count
                     truncated = ([] if condition == "C4e" else
@@ -349,15 +360,16 @@ def run_experiment(
                         sample_seed = hr_core.per_sample_seed(item["identity_sha256"], condition, sample_index)
                         if condition in STATE_REUSE_CONDITIONS and isinstance(backend, hr_core.LlamaCppBackend):
                             output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
-                                rendered, temperature, top_p, top_k, 16, sample_seed, reset_cache=False)
+                                rendered, temperature, top_p, top_k, max_tokens, sample_seed, reset_cache=False)
                         else:
                             output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
-                                rendered, temperature, top_p, top_k, 16, sample_seed)
-                        if prompt_tokens + 16 > 2048:
+                                rendered, temperature, top_p, top_k, max_tokens, sample_seed)
+                        if prompt_tokens + max_tokens > 2048:
                             raise AssertionError(f"Backend prompt token budget exceeded: {dataset}/{condition}/{prompt_tokens}")
                         new_calls += 1
                         labels = hr_core.VALID_LABELS[dataset]
-                        parsed = hr_core.parse_answer(output, labels)
+                        parsed = (hr_core.parse_cot_answer(output, labels)
+                                  if condition in COT_CONDITIONS else hr_core.parse_answer(output, labels))
                         gold_in_top3 = None
                         if condition in GOLD_CORPUS_CONDITIONS:
                             gold_keys = set(hr_core.gold_included_texts(dataset, item))
