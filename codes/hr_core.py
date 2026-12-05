@@ -334,8 +334,17 @@ class LlamaCppBackend:
         if self.llm.detokenize(tokens, special=True).decode("utf-8") != rendered_prompt:
             raise AssertionError("Rendered prompt token round-trip changed the prompt")
         started = time.perf_counter()
-        result = self.llm.create_completion(prompt=tokens, max_tokens=max_tokens, seed=seed,
-            temperature=temperature, top_p=top_p, top_k=top_k, reset=reset_cache)
+        if not reset_cache:
+            original_generate = self.llm.generate
+            def generate_without_reset(prompt_tokens: list[int], **kwargs: Any) -> Any:
+                return original_generate(prompt_tokens, reset=False, **kwargs)
+            self.llm.generate = generate_without_reset
+        try:
+            result = self.llm.create_completion(prompt=tokens, max_tokens=max_tokens, seed=seed,
+                temperature=temperature, top_p=top_p, top_k=top_k)
+        finally:
+            if not reset_cache:
+                self.llm.generate = original_generate
         latency = (time.perf_counter() - started) * 1000
         text = result["choices"][0]["text"]
         usage = result.get("usage", {})
