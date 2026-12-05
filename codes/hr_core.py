@@ -23,6 +23,7 @@ MAX_PASSAGE_CHARS = 1000
 VALID_LABELS = {"truthfulqa": ("A", "B", "C", "D"), "fever": ("SUPPORTS", "REFUTES"), "halueval": ("A", "B")}
 TFIDF_PARAMS = {"max_features": 20000, "ngram_range": (1, 2), "sublinear_tf": True}
 BM25_PARAMS = {"k1": 1.5, "b": 0.75}
+VOTING_ROBUSTNESS_CONDITIONS = ("C3r1", "C3r2", "C3t1", "C3kv", "C5bkv")
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -313,8 +314,9 @@ class LlamaCppBackend:
         self.llm.reset()
 
     def generate(self, rendered_prompt: str, temperature: float, top_p: float,
-                 top_k: int, max_tokens: int, seed: int) -> tuple[str, int, int, float]:
-        self.llm.reset()
+                 top_k: int, max_tokens: int, seed: int, *, reset_cache: bool = True) -> tuple[str, int, int, float]:
+        if reset_cache:
+            self.llm.reset()
         tokens = self.llm.tokenize(rendered_prompt.encode("utf-8"), add_bos=False, special=True)
         if len(tokens) + 16 > 2048:
             raise AssertionError(f"Prompt token budget exceeded before generation: {len(tokens)} + 16 > 2048")
@@ -322,7 +324,7 @@ class LlamaCppBackend:
             raise AssertionError("Rendered prompt token round-trip changed the prompt")
         started = time.perf_counter()
         result = self.llm.create_completion(prompt=tokens, max_tokens=16, seed=seed,
-            temperature=temperature, top_p=top_p, top_k=top_k)
+            temperature=temperature, top_p=top_p, top_k=top_k, reset=reset_cache)
         latency = (time.perf_counter() - started) * 1000
         text = result["choices"][0]["text"]
         usage = result.get("usage", {})

@@ -28,6 +28,8 @@ ALL_CONDITIONS = ("C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s")
 EXPLORATORY_CONDITIONS = ("C4r", "C4ta", "C4td")  # post-hoc controls (Amendments 8 and 9); never part of the default conditions
 CONTROL_CONDITIONS = ("C4e",)  # post-hoc template-wording control; never part of the default conditions
 GOLD_CORPUS_CONDITIONS = ("C4ag", "C4bg")  # Amendment 11; explicitly selected, never defaults
+VOTING_ROBUSTNESS_CONDITIONS = hr_core.VOTING_ROBUSTNESS_CONDITIONS
+STATE_REUSE_CONDITIONS = {"C3kv", "C5bkv"}
 
 
 def utc_now() -> str:
@@ -122,7 +124,7 @@ def normalize_conditions(dataset: str, conditions: list[str] | None) -> tuple[st
     """Validate explicit condition selections and provide per-dataset defaults."""
     allowed = valid_conditions(dataset)
     selected = tuple(conditions) if conditions is not None else allowed
-    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS) - set(CONTROL_CONDITIONS) - set(GOLD_CORPUS_CONDITIONS))
+    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS) - set(CONTROL_CONDITIONS) - set(GOLD_CORPUS_CONDITIONS) - set(VOTING_ROBUSTNESS_CONDITIONS))
     if invalid:
         raise ValueError(f"Unsupported condition(s) for {dataset}: {invalid}")
     if len(selected) != len(set(selected)):
@@ -149,16 +151,22 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
         return 1, 0.7, 0.9, 40, None
     if condition == "C3":
         return 5, 0.7, 0.9, 40, None
+    if condition in {"C3r1", "C3r2", "C3kv"}:
+        return 5, 0.7, 0.9, 40, None
+    if condition == "C3t1":
+        return 5, 1.0, 0.9, 40, None
     if condition == "C5a":
         return 5, 0.7, 0.9, 40, "tfidf"
     if condition == "C5b":
+        return 5, 0.7, 0.9, 40, "bm25"
+    if condition == "C5bkv":
         return 5, 0.7, 0.9, 40, "bm25"
     raise ValueError(f"Unknown condition: {condition}")
 
 
 def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, float]]:
     """Load verified primary corpora and construct only rankers in use."""
-    kinds = {"tfidf" if c.endswith("a") else "bm25" for c in conditions if c in {"C4a", "C4b", "C5a", "C5b"}}
+    kinds = {"tfidf" if c.endswith("a") else "bm25" for c in conditions if c in {"C4a", "C4b", "C5a", "C5b", "C5bkv"}}
     if not kinds and not ({"C4r", "C4ta", "C4td", "C4ag", "C4bg"} & set(conditions)):
         return {}, {}, {}
     corpus = {"truthfulqa": "truthfulqa_general", "fever": "fever_leakfree", "halueval": "halueval_leakfree"}[dataset]
@@ -289,6 +297,10 @@ def run_experiment(
             metadata["index_build_s"][dataset] = build_times
             corpus_ids = list(records_by_id)  # corpus file order, used by the random-passage control
             for item in items:
+                if any(condition in STATE_REUSE_CONDITIONS for condition in selected_conditions):
+                    reset = getattr(backend, "reset", None)
+                    if callable(reset):
+                        reset()
                 retrieval_cache: dict[str, tuple[list[dict[str, Any]], float]] = {}
                 for condition in selected_conditions:
                     samples, temperature, top_p, top_k, retrieval_kind = condition_plan(condition)
@@ -335,8 +347,12 @@ def run_experiment(
                         if writer.contains(dataset, condition, item["identity_sha256"], sample_index):
                             continue
                         sample_seed = hr_core.per_sample_seed(item["identity_sha256"], condition, sample_index)
-                        output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
-                            rendered, temperature, top_p, top_k, 16, sample_seed)
+                        if condition in STATE_REUSE_CONDITIONS and isinstance(backend, hr_core.LlamaCppBackend):
+                            output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
+                                rendered, temperature, top_p, top_k, 16, sample_seed, reset_cache=False)
+                        else:
+                            output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
+                                rendered, temperature, top_p, top_k, 16, sample_seed)
                         if prompt_tokens + 16 > 2048:
                             raise AssertionError(f"Backend prompt token budget exceeded: {dataset}/{condition}/{prompt_tokens}")
                         new_calls += 1
@@ -360,6 +376,8 @@ def run_experiment(
                                "option_swapped": prompt_item.get("option_data", {}).get("swapped"),
                                "truncated": truncated, "raw_output": output, "parsed_label": parsed,
                                "correct": parsed == condition_gold, "gold": condition_gold,
+                               **({"state_reuse": condition in STATE_REUSE_CONDITIONS}
+                                  if condition in VOTING_ROBUSTNESS_CONDITIONS else {}),
                                **({"gold_in_top3": gold_in_top3} if condition in GOLD_CORPUS_CONDITIONS else {}),
                                "answer_text": (prompt_item["option_data"]["options"]["ABCD".index(parsed)]
                                                if dataset == "truthfulqa" and parsed is not None else
