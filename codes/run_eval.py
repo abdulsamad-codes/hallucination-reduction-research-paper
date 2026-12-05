@@ -27,6 +27,7 @@ DATASETS = ("truthfulqa", "fever", "halueval")
 ALL_CONDITIONS = ("C1", "C2", "C3", "C4a", "C4b", "C5a", "C5b", "C6", "C1s")
 EXPLORATORY_CONDITIONS = ("C4r", "C4ta", "C4td")  # post-hoc controls (Amendments 8 and 9); never part of the default conditions
 CONTROL_CONDITIONS = ("C4e",)  # post-hoc template-wording control; never part of the default conditions
+GOLD_CORPUS_CONDITIONS = ("C4ag", "C4bg")  # Amendment 11; explicitly selected, never defaults
 
 
 def utc_now() -> str:
@@ -82,6 +83,17 @@ def load_indexed_items(split: str, dataset: str) -> list[dict[str, Any]]:
         row["row_position"] = int(reference["row_position"])
         row["identity_sha256"] = reference["identity_sha256"]
         rows.append(row)
+    if dataset == "truthfulqa":
+        generation = load_dataset("truthfulqa/truthful_qa", "generation")
+        generation_split = "validation" if "validation" in generation else sorted(generation.keys())[0]
+        best_by_question = {}
+        for _, record in generation[generation_split].to_pandas().iterrows():
+            best_by_question[build_corpora.sha256_text(build_corpora.legacy_identity_text(record["question"]))] = build_corpora.as_text(record["best_answer"])
+        for row in rows:
+            row["best_answer"] = best_by_question.get(row["identity_sha256"], "")
+    elif dataset == "fever":
+        for row in rows:
+            row["gold_evidence_texts"] = build_corpora.evidence_texts(row.get("evidence"))
     return rows
 
 
@@ -110,7 +122,7 @@ def normalize_conditions(dataset: str, conditions: list[str] | None) -> tuple[st
     """Validate explicit condition selections and provide per-dataset defaults."""
     allowed = valid_conditions(dataset)
     selected = tuple(conditions) if conditions is not None else allowed
-    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS) - set(CONTROL_CONDITIONS))
+    invalid = sorted(set(selected) - set(allowed) - set(EXPLORATORY_CONDITIONS) - set(CONTROL_CONDITIONS) - set(GOLD_CORPUS_CONDITIONS))
     if invalid:
         raise ValueError(f"Unsupported condition(s) for {dataset}: {invalid}")
     if len(selected) != len(set(selected)):
@@ -125,6 +137,8 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
         return 1, 0.0, 1.0, 1, retrieval
     if condition == "C4e":
         return 1, 0.0, 1.0, 1, None
+    if condition in GOLD_CORPUS_CONDITIONS:
+        return 1, 0.0, 1.0, 1, "gold_tfidf" if condition == "C4ag" else "gold_bm25"
     if condition == "C4r":
         return 1, 0.0, 1.0, 1, "random"
     if condition == "C4ta":
@@ -145,10 +159,13 @@ def condition_plan(condition: str) -> tuple[int, float, float, int, str | None]:
 def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, float]]:
     """Load verified primary corpora and construct only rankers in use."""
     kinds = {"tfidf" if c.endswith("a") else "bm25" for c in conditions if c in {"C4a", "C4b", "C5a", "C5b"}}
-    if not kinds and not ({"C4r", "C4ta", "C4td"} & set(conditions)):
+    if not kinds and not ({"C4r", "C4ta", "C4td", "C4ag", "C4bg"} & set(conditions)):
         return {}, {}, {}
     corpus = {"truthfulqa": "truthfulqa_general", "fever": "fever_leakfree", "halueval": "halueval_leakfree"}[dataset]
     records = hr_core.load_corpus(corpus)
+    gold_name = {"truthfulqa": "truthfulqa_gold_included", "fever": "fever_gold_included",
+                 "halueval": "halueval_gold_included"}[dataset]
+    gold_records = hr_core.load_corpus(gold_name) if set(conditions) & set(GOLD_CORPUS_CONDITIONS) else records
     instances: dict[str, Any] = {}
     index_build_s: dict[str, float] = {}
     for kind in kinds:
@@ -160,7 +177,14 @@ def load_retrievers(dataset: str, conditions: tuple[str, ...]) -> tuple[dict[str
             started = time.perf_counter()
             instances[f"tfidf_{order}"] = tfidf_variants.TieOrderTfidfRetriever(records, order)
             index_build_s[f"tfidf_{order}"] = time.perf_counter() - started
-    return instances, {record["id"]: record for record in records}, index_build_s
+    for condition, kind in (("C4ag", "gold_tfidf"), ("C4bg", "gold_bm25")):
+        if condition in conditions:
+            started = time.perf_counter()
+            instances[kind] = (tfidf_variants.TieOrderTfidfRetriever(gold_records, "asc")
+                               if condition == "C4ag" else hr_core.BM25Retriever(gold_records))
+            index_build_s[kind] = time.perf_counter() - started
+    record_map = {record["id"]: record for record in records + gold_records}
+    return instances, record_map, index_build_s
 
 
 def random_passage_hits(corpus_ids: list[str], identity_sha256: str, top_k: int = 3) -> list[dict[str, Any]]:
@@ -318,6 +342,11 @@ def run_experiment(
                         new_calls += 1
                         labels = hr_core.VALID_LABELS[dataset]
                         parsed = hr_core.parse_answer(output, labels)
+                        gold_in_top3 = None
+                        if condition in GOLD_CORPUS_CONDITIONS:
+                            gold_keys = set(hr_core.gold_included_texts(dataset, item))
+                            gold_in_top3 = any(record_map[hit["id"]]["key"] in gold_keys
+                                               for hit in retrieval_cache.get(retrieval_kind, ([], None))[0])
                         row = {"dataset": dataset, "split": split, "condition": condition,
                                "identity_sha256": item["identity_sha256"], "row_position": item["row_position"],
                                "sample_index": sample_index, "rendered_prompt": rendered,
@@ -331,6 +360,7 @@ def run_experiment(
                                "option_swapped": prompt_item.get("option_data", {}).get("swapped"),
                                "truncated": truncated, "raw_output": output, "parsed_label": parsed,
                                "correct": parsed == condition_gold, "gold": condition_gold,
+                               **({"gold_in_top3": gold_in_top3} if condition in GOLD_CORPUS_CONDITIONS else {}),
                                "answer_text": (prompt_item["option_data"]["options"]["ABCD".index(parsed)]
                                                if dataset == "truthfulqa" and parsed is not None else
                                                prompt_item["option_data"]["options"]["AB".index(parsed)]

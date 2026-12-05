@@ -67,6 +67,20 @@ def load_corpus(name: str) -> list[dict[str, Any]]:
     return records
 
 
+def gold_included_texts(dataset: str, item: dict[str, Any]) -> list[str]:
+    """Return normalized gold text keys used to flag inclusion in C4ag/C4bg top-3."""
+    if dataset == "fever":
+        return [normalize_key(str(text)) for text in item.get("gold_evidence_texts", []) if normalize_key(str(text))]
+    if dataset == "halueval":
+        text = str(item.get("knowledge", ""))
+    elif dataset == "truthfulqa":
+        text = str(item.get("best_answer", ""))
+    else:
+        raise ValueError(f"Unknown dataset: {dataset}")
+    key = normalize_key(text)
+    return [key] if key else []
+
+
 class Retriever(Protocol):
     """Common callable shape used by the two retrieval implementations."""
     def retrieve(self, query: str, top_k: int = 3) -> list[dict[str, Any]]: ...

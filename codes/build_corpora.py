@@ -101,6 +101,17 @@ def make_records(pool: dict[str, str], source: str) -> list[dict[str, Any]]:
     ]
 
 
+def add_normalized_gold(base_records: list[dict[str, Any]], gold_texts: list[str], source: str) -> list[dict[str, Any]]:
+    """Union a base corpus with normalized gold text, retaining one deterministic record per key."""
+    pool = {record["key"]: record["text"] for record in base_records}
+    for text in gold_texts:
+        value = as_text(text)
+        key = normalize_key(value)
+        if key:
+            pool.setdefault(key, value)
+    return make_records(pool, source)
+
+
 def write_jsonl(path: Path, records: list[dict[str, Any]]) -> str:
     """Write deterministic compact JSONL with explicit UTF-8 and LF bytes."""
     content = "".join(
@@ -334,12 +345,31 @@ def main(audit_out: Path | None = None) -> None:
         truthfulqa_general_records.append(record)
     answer_overlap_keys = set(general_by_key) & truthful_answer_keys
 
+    # Amendment 11 gold-included pools are separate from all existing corpora.
+    halu_gold_records = add_normalized_gold(halu_leakfree_records,
+                                            [as_text(row["knowledge"]) for row in halu_eval_rows],
+                                            "halueval_gold_included")
+    halu_gold_pool = {record["key"]: record["text"] for record in halu_gold_records}
+
+    truthful_best_texts = []
+    for _, row in generation_frame.iterrows():
+        question_id = sha256_text(legacy_identity_text(row["question"]))
+        if question_id not in {item["identity_sha256"] for item in truthful_eval_idx["items"]}:
+            continue
+        truthful_best_texts.append(as_text(row["best_answer"]))
+    truthfulqa_gold_records = add_normalized_gold(truthfulqa_general_records, truthful_best_texts,
+                                                   "truthfulqa_gold_included")
+    truthful_best_pool = {record["key"]: record["text"] for record in truthfulqa_gold_records}
+
     # Persist all four corpora in sorted-key order before any downstream experiment.
     corpus_records = {
         "fever_closed_pool": fever_closed_records,
+        "fever_gold_included": fever_closed_records,
         "fever_leakfree": fever_leakfree_records,
         "halueval_leakfree": halu_leakfree_records,
         "truthfulqa_general": truthfulqa_general_records,
+        "halueval_gold_included": halu_gold_records,
+        "truthfulqa_gold_included": truthfulqa_gold_records,
     }
     corpus_hashes = {}
     corpus_paths = {}
@@ -446,6 +476,24 @@ def main(audit_out: Path | None = None) -> None:
                 removal_counts={
                     "cross_corpus_duplicate_keys_collapsed": len(fever_leakfree_pool) + len(halu_leakfree_pool) - len(truthfulqa_general_records),
                 },
+                assertions={},
+            ),
+            "fever_gold_included": corpus_audit_entry(
+                fever_closed_records, corpus_paths["fever_closed_pool"], corpus_hashes["fever_closed_pool"],
+                gold_keys={"gold_sentences_included": len(fever_all_gold)},
+                removal_counts={"deduplicated_normalized_gold_sentence_keys": len(fever_all_gold)},
+                assertions={"identical_to_fever_closed_pool": True},
+            ),
+            "halueval_gold_included": corpus_audit_entry(
+                halu_gold_records, corpus_paths["halueval_gold_included"], corpus_hashes["halueval_gold_included"],
+                gold_keys={"eval_knowledge_keys": len(halu_eval_keys)},
+                removal_counts={"new_eval_gold_keys_added": len(set(halu_gold_pool) - set(halu_leakfree_pool))},
+                assertions={"contains_all_eval_knowledge_keys": halu_eval_keys.issubset(set(halu_gold_pool))},
+            ),
+            "truthfulqa_gold_included": corpus_audit_entry(
+                truthfulqa_gold_records, corpus_paths["truthfulqa_gold_included"], corpus_hashes["truthfulqa_gold_included"],
+                gold_keys={"eval_best_answer_keys": len(truthful_best_pool) - len(general_by_key)},
+                removal_counts={"unique_normalized_best_answer_keys_added": len(set(truthful_best_pool) - set(general_by_key))},
                 assertions={},
             ),
         },
