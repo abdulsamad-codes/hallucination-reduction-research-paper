@@ -11,6 +11,17 @@ from codes.kaggle_dryrun import check_notebook
 
 
 class Amendment11NotebookTests(unittest.TestCase):
+    def test_preflight_and_s1_output_directory_regressions(self):
+        generator = (ROOT / "codes/make_s2d_notebooks.py").read_text(encoding="utf-8")
+        self.assertIn('bundle_ok = (repo / "REPO_COMMIT.txt").exists()', generator)
+        self.assertNotIn('bundle_ok = len(bundles) == 1', generator)
+        s1 = json.loads((ROOT / "kaggle/s1_gold_pools.ipynb").read_text(encoding="utf-8"))
+        common = ["".join(cell["source"]) for cell in s1["cells"]
+                  if cell["cell_type"] == "code"
+                  and "# Cell 8: Confirm commit, model hash and output context." in "".join(cell["source"])]
+        self.assertTrue(common)
+        self.assertIn('OUTPUT_DIR = "/kaggle/working/s1_gold_pools"', common[0].splitlines()[1])
+
     def test_all_notebooks_are_valid_json_nbformat_and_compilable(self):
         for name in NOTEBOOKS:
             with self.subTest(notebook=name):

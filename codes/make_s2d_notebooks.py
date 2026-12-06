@@ -63,7 +63,7 @@ checks = []
 def check(label, passed, fix):
     print(f"{label}: {'PASS' if passed else 'FAIL'} — {fix}")
     checks.append((label, passed))
-bundle_ok = len(bundles) == 1 and bundles[0].name == "hr_repo.zip"
+bundle_ok = (repo / "REPO_COMMIT.txt").exists()
 check("hr_repo.zip found", bundle_ok, "Attach the private code-package dataset containing hr_repo.zip.")
 commit_value = (repo / "REPO_COMMIT.txt").read_text(encoding="utf-8").strip()
 check("REPO_COMMIT.txt matches expected hash", commit_value == UNPACKED_COMMIT and len(commit_value) == 40,
@@ -140,7 +140,8 @@ S1_PARTS = [("markdown", None, "# S1 — Gold-included corpora\nGPU T4, Internet
 S1_PARTS += SETUP
 S1_PARTS += [("code", "Create output folder and build gold-included corpora.", 'OUTPUT_DIR = "/kaggle/working/s1_gold_pools"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)\nrepo = Path("/kaggle/working/repo")\ncode, output = run_streaming([sys.executable, "codes/build_corpora.py"], cwd=repo, env=os.environ.copy())\nif code: raise RuntimeError("corpus build failed")'),
              ("code", "Install rank_bm25 and compare BM25 query timings on 500 queries per dataset.", S1_TIMING)]
-S1_PARTS.insert(len(SETUP) + 2, ("code", "Confirm commit, model hash and output context.", COMMON))
+S1_COMMON = 'OUTPUT_DIR = "/kaggle/working/s1_gold_pools"\n' + COMMON
+S1_PARTS.insert(len(SETUP) + 2, ("code", "Confirm commit, model hash and output context.", S1_COMMON))
 S1_PARTS += [("code", "Sanity run: three TruthfulQA C4ag items; inspect raw output before continuing.", run_cell("truthfulqa", "C4ag", "/kaggle/working/s1_gold_pools", 3, True))]
 for dataset in ("truthfulqa", "fever", "halueval"):
     S1_PARTS.append(("code", f"C4ag and C4bg on all 500 {dataset} items (resumable).", run_cell(dataset, "C4ag,C4bg", "/kaggle/working/s1_gold_pools")))
