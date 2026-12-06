@@ -50,6 +50,69 @@ class RunEvalTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_gold_conditions_and_amendment11_condition_groups_end_to_end(self):
+        """Run the new conditions on synthetic rows and corpora without a model or network."""
+        datasets = ("truthfulqa", "fever", "halueval")
+        condition_groups = (
+            ["C4ag", "C4bg"],
+            ["C3r1", "C3r2", "C3t1", "C3kv", "C5bkv"],
+            ["C1cot", "C3cot"],
+        )
+        items_by_dataset = {}
+        for dataset in datasets:
+            rows = []
+            for index in range(4):
+                identity = hashlib.sha256(f"{dataset}-{index}".encode()).hexdigest()
+                item = {"identity_sha256": identity, "row_position": index}
+                if dataset == "truthfulqa":
+                    item.update(question=f"synthetic question {index}", best_answer=f"best answer {index}",
+                                mc1_targets={"choices": [f"choice {j}" for j in range(5)],
+                                             "labels": [1, 0, 0, 0, 0]})
+                elif dataset == "fever":
+                    item.update(claim=f"synthetic claim {index}", label="SUPPORTS",
+                                gold_evidence_texts=[f"evidence {index}"])
+                else:
+                    item.update(question=f"synthetic question {index}", knowledge=f"knowledge {index}",
+                                right_answer=f"right answer {index}", hallucinated_answer=f"wrong answer {index}")
+                rows.append(item)
+            items_by_dataset[dataset] = rows
+
+        records = [{"id": f"synthetic:{index:02d}", "key": f"synthetic document {index:02d}",
+                    "text": f"synthetic document {index:02d}"} for index in range(40)]
+        qwen_template = ("{% for message in messages %}<|im_start|>{{ message['role'] }}\n"
+                         "{{ message['content'] }}<|im_end|>\n{% endfor %}"
+                         "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}")
+        model_metadata = {}
+
+        hr_core._compiled_chat_template.cache_clear()
+        patches = [
+            patch.object(run_eval, "model_metadata", return_value=model_metadata),
+            patch.object(hr_core, "load_corpus", return_value=records),
+            patch.object(hr_core, "_chat_template", return_value=qwen_template),
+        ]
+        for active_patch in patches:
+            active_patch.start()
+            self.addCleanup(active_patch.stop)
+        self.addCleanup(hr_core._compiled_chat_template.cache_clear)
+
+        for dataset in datasets:
+            for group_index, conditions in enumerate(condition_groups):
+                out_path = self.root / f"{dataset}-group-{group_index}.jsonl"
+                run_eval.run_experiment(
+                    split="eval", datasets=(dataset,), conditions=conditions,
+                    model_path=self.model, out_path=out_path, backend_name="fake",
+                    item_loader=lambda split, selected_dataset: list(items_by_dataset[selected_dataset]),
+                )
+                rows = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines()]
+                counts = {condition: sum(row["condition"] == condition for row in rows)
+                          for condition in conditions}
+                for condition in conditions:
+                    self.assertEqual(counts[condition], run_eval.condition_plan(condition)[0] * 4)
+                for row in rows:
+                    self.assertEqual("gold_in_top3" in row, row["condition"] in {"C4ag", "C4bg"})
+                    self.assertEqual(row.get("state_reuse") is True,
+                                     row["condition"] in {"C3kv", "C5bkv"})
+
     @staticmethod
     def make_items(dataset: str) -> list[dict[str, object]]:
         """Build two minimal row-shaped fixtures for one dataset."""

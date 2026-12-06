@@ -373,7 +373,7 @@ def run_experiment(
                         gold_in_top3 = None
                         if condition in GOLD_CORPUS_CONDITIONS:
                             gold_keys = set(hr_core.gold_included_texts(dataset, item))
-                            gold_in_top3 = any(record_map[hit["id"]]["key"] in gold_keys
+                            gold_in_top3 = any(records_by_id[hit["id"]]["key"] in gold_keys
                                                for hit in retrieval_cache.get(retrieval_kind, ([], None))[0])
                         row = {"dataset": dataset, "split": split, "condition": condition,
                                "identity_sha256": item["identity_sha256"], "row_position": item["row_position"],
