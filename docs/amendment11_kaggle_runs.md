@@ -1,6 +1,8 @@
 # Amendment 11 Kaggle runs
 
-Run the notebooks in this order on Kaggle with a **T4 GPU**, **Internet On**, and **persistent session / saved version output enabled**. Upload the pushed repository bundle as a Kaggle input. The setup cells reuse the study's pinned `llama-cpp-python==0.3.37` CUDA 12.4 wheel and verify the frozen model SHA-256 before runs.
+Run the notebooks in this order on Kaggle with a **T4 GPU**, **Internet On**, and a persistent session. Build `dist/hr_repo.zip` from the latest pushed commit using `codes/make_bundle.py`, then create a private Kaggle dataset containing that file under the exact name `hr_repo.zip`. Add that dataset as an input to the notebook. The setup cells reuse the study's pinned `llama-cpp-python==0.3.37` CUDA 12.4 wheel and verify the frozen model SHA-256 before runs.
+
+Each notebook also has a preflight cell that prints PASS/FAIL checks with one-line fixes for package discovery, commit marker, GPU visibility, Internet, CUDA support and model hash. The optional exploratory input in S1 may be skipped; it affects only the determinism check.
 
 1. `kaggle/s1_gold_pools.ipynb` — build gold-included corpora, run C4ag/C4bg, compare BM25 timings, then archive as `/kaggle/working/s1_gold_pools.zip`. Expected time: about 30 minutes on one T4.
 2. `kaggle/s2_voting.ipynb` — C3r1/C3r2/C3t1/C3kv/C5bkv, dataset by dataset; archive `/kaggle/working/s2_voting.zip`. Expected time: about 30 minutes on one T4.

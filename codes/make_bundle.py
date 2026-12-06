@@ -46,8 +46,17 @@ def make_bundle() -> tuple[Path, str]:
         info.create_system = 3
         info.external_attr = 0o100644 << 16
         archive.writestr(info, (commit + "\n").encode("ascii"))
+    with zipfile.ZipFile(OUTPUT) as archive:
+        commit_entries = [name for name in archive.namelist() if Path(name).name == "REPO_COMMIT.txt"]
+        if commit_entries != ["REPO_COMMIT.txt"]:
+            raise RuntimeError(f"Expected exactly one root REPO_COMMIT.txt; found {commit_entries}")
+        if archive.read("REPO_COMMIT.txt").decode("ascii").strip() != commit:
+            raise RuntimeError("Packaged REPO_COMMIT.txt does not match HEAD")
+        wrapper = archive.read("codes/hr_core.py").decode("utf-8")
+        if "generate_without_reset" not in wrapper:
+            raise RuntimeError("Packaged llama-cpp compatibility fix is missing")
     digest = hashlib.sha256(OUTPUT.read_bytes()).hexdigest()
-    print(f"{OUTPUT}\nsha256: {digest}\ncommit: {commit}")
+    print(f"{OUTPUT}\nbytes: {OUTPUT.stat().st_size}\nsha256: {digest}\ncommit: {commit}\nREPO_COMMIT.txt entries: 1\ncompatibility fix: PASS")
     return OUTPUT, digest
 
 

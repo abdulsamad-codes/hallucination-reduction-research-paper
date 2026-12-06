@@ -58,6 +58,49 @@ SETUP = [
     ("code", "Run repository tests in Kaggle before generation (original setup).", base.UNIT_TESTS),
 ]
 
+PREFLIGHT = r'''import hashlib, json, subprocess, urllib.request
+checks = []
+def check(label, passed, fix):
+    print(f"{label}: {'PASS' if passed else 'FAIL'} — {fix}")
+    checks.append((label, passed))
+bundle_ok = len(bundles) == 1 and bundles[0].name == "hr_repo.zip"
+check("hr_repo.zip found", bundle_ok, "Attach the private code-package dataset containing hr_repo.zip.")
+commit_value = (repo / "REPO_COMMIT.txt").read_text(encoding="utf-8").strip()
+check("REPO_COMMIT.txt matches expected hash", commit_value == UNPACKED_COMMIT and len(commit_value) == 40,
+      "Rebuild hr_repo.zip from the pushed commit and upload that package.")
+gpu_ok = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).returncode == 0
+check("GPU visible", gpu_ok, "Select GPU T4 in Notebook Settings, then restart the session.")
+internet_ok = True
+for host in ("https://huggingface.co", "https://huggingface.co/datasets"):
+    try:
+        request = urllib.request.Request(host, method="HEAD")
+        urllib.request.urlopen(request, timeout=20).close()
+    except Exception:
+        internet_ok = False
+check("Internet reachable", internet_ok, "Turn Internet On in Notebook Settings.")
+try:
+    import llama_cpp
+    cuda_ok = llama_cpp.llama_supports_gpu_offload()
+except Exception:
+    cuda_ok = False
+check("llama_cpp CUDA support", cuda_ok, "Restart and rerun the pinned GPU install cell; confirm Accelerator is GPU.")
+actual_model_hash = hashlib.sha256(model.read_bytes()).hexdigest()
+model_ok = actual_model_hash == decision["model_file_sha256"] == "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d"
+check("Model SHA-256", model_ok, "Re-download the public Qwen2.5-3B-Instruct Q4_K_M model and rerun its hash-check cell.")
+if globals().get("S1_OPTIONAL_INPUTS", False):
+    EXPLORATORY_RAW_DIR = Path("/kaggle/input/hr-exploratory-raw")
+    optional_ok = all((EXPLORATORY_RAW_DIR / name).is_file() for name in ("raw_truthfulqa.jsonl", "raw_fever.jsonl", "raw_halueval.jsonl"))
+    print("Optional exploratory inputs:", "PASS" if optional_ok else "SKIPPED (determinism check only)")
+else:
+    print("Optional inputs: SKIPPED (none required)")
+if not all(ok for _, ok in checks):
+    raise RuntimeError("Kaggle preflight failed. Apply the one-line fix printed for each failed check.")
+'''
+
+UNPACK_S2D = base.UNPACK + '\nUNPACKED_COMMIT = (repo / "REPO_COMMIT.txt").read_text(encoding="utf-8").strip()\n'
+SETUP = [SETUP[0], ("code", "Unpack hr_repo.zip and confirm the committed revision.", UNPACK_S2D),
+         SETUP[2], SETUP[3], ("code", "Fail-fast Kaggle environment, package, commit and model preflight.", PREFLIGHT), SETUP[4]]
+
 S1_TIMING = r'''run_checked([sys.executable, "-m", "pip", "install", "rank_bm25"])
 sys.path.insert(0, str(repo))
 from codes import build_corpora, run_eval, hr_core
@@ -92,7 +135,8 @@ archive = shutil.make_archive("/kaggle/working/s1_gold_pools", "zip", root_dir=r
 print("OUTPUT ZIP", archive)
 '''
 
-S1_PARTS = [("markdown", None, "# S1 — Gold-included corpora\nGPU T4, Internet On, persistent session; 500 eval items per dataset. Run the sanity cell before the long jobs.")]
+S1_PARTS = [("markdown", None, "# S1 — Gold-included corpora\nGPU T4, Internet On, persistent session; 500 eval items per dataset. Run the sanity cell before the long jobs."),
+            ("code", "Enable optional exploratory input reporting.", 'S1_OPTIONAL_INPUTS = True')]
 S1_PARTS += SETUP
 S1_PARTS += [("code", "Create output folder and build gold-included corpora.", 'OUTPUT_DIR = "/kaggle/working/s1_gold_pools"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)\nrepo = Path("/kaggle/working/repo")\ncode, output = run_streaming([sys.executable, "codes/build_corpora.py"], cwd=repo, env=os.environ.copy())\nif code: raise RuntimeError("corpus build failed")'),
              ("code", "Install rank_bm25 and compare BM25 query timings on 500 queries per dataset.", S1_TIMING)]

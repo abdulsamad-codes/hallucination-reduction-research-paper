@@ -5,6 +5,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOKS = ("s1_gold_pools.ipynb", "s2_voting.ipynb", "s3_cot.ipynb")
+import sys
+sys.path.insert(0, str(ROOT))
+from codes.kaggle_dryrun import check_notebook
 
 
 class Amendment11NotebookTests(unittest.TestCase):
@@ -31,6 +34,9 @@ class Amendment11NotebookTests(unittest.TestCase):
                 all_code = "\n".join("".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code")
                 self.assertIn("SANITY RAW OUTPUT", all_code)
                 self.assertIn("626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d", all_code)
+                report = check_notebook(path)
+                self.assertTrue(report["llama_cpp_pinned"])
+                self.assertEqual(report["missing_paths"], [])
 
 
 if __name__ == "__main__":
