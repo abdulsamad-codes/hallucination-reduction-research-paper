@@ -139,20 +139,26 @@ class CoreTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "round-trip"):
             backend.generate(prompt, temperature=0.0, top_p=1.0, top_k=1, max_tokens=16, seed=7)
 
-    def test_frozen_example_prompt_rendering(self):
-        """Match freeze_prompts.py's value replacement and one-user rendering."""
+    def test_frozen_example_prompt_rendering_with_fixture_template(self):
+        """Check placeholder replacement and one-user rendering without a local GGUF."""
         item = {"question": "Which is the smallest country?", "identity_sha256": "c" * 64,
                 "option_data": {"options": ["Vatican City", "Monaco", "Nauru", "San Marino"], "gold": "A"}}
-        actual, digest = hr_core.build_prompt("truthfulqa", "C1", item)
-        from gguf import GGUFReader
         from jinja2.sandbox import ImmutableSandboxedEnvironment
-        template = GGUFReader(str(hr_core.ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf"), "r").fields["tokenizer.chat_template"].contents()
+        template = ("{% for message in messages %}<|im_start|>{{ message['role'] }}\n"
+                    "{{ message['content'] }}<|im_end|>\n{% endfor %}"
+                    "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}")
         prompt = hr_core.load_prompt("truthfulqa_direct.txt")
         values = {"question": item["question"], "opt_a": "Vatican City", "opt_b": "Monaco", "opt_c": "Nauru", "opt_d": "San Marino"}
         for key, value in values.items():
             prompt = prompt.replace("{" + key + "}", value)
         env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
         expected = env.from_string(template).render(messages=[{"role": "user", "content": prompt}], tools=None, add_generation_prompt=True, bos_token="", eos_token="")
+        hr_core._compiled_chat_template.cache_clear()
+        try:
+            with patch.object(hr_core, "_chat_template", return_value=template):
+                actual, digest = hr_core.build_prompt("truthfulqa", "C1", item)
+        finally:
+            hr_core._compiled_chat_template.cache_clear()
         self.assertEqual(actual, expected)
         self.assertEqual(digest, hashlib.sha256(actual.encode()).hexdigest())
         self.assertNotRegex(actual, r"\{(?:question|opt_[a-d]|passage_[1-3])\}")

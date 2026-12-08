@@ -14,6 +14,30 @@ NOTEBOOKS = ("s1_gold_pools.ipynb", "s2_voting.ipynb", "s3_cot.ipynb")
 CONDITION_RE = re.compile(r'"--conditions",\s*"([A-Za-z0-9_,]+)"')
 CONDITION_NAME_RE = re.compile(r'"(C[1-6][A-Za-z0-9]*)"')
 
+# These are deliberately absent from a fresh code package and are built by notebook cells.
+# Keep tracked prerequisites such as results/pilot/corpus_audit.json outside this allowlist.
+RUNTIME_BUILT_PATHS = frozenset({
+    "data/corpora",
+    "results/full",
+    "results/exploratory",
+    "results/cpu",
+    "results/control",
+    "results/verification",
+})
+RUNTIME_BUILT_PREFIXES = tuple(path + "/" for path in RUNTIME_BUILT_PATHS)
+
+
+def is_runtime_built_path(reference: str) -> bool:
+    normalized = reference.replace("\\", "/").rstrip("/")
+    return (normalized in RUNTIME_BUILT_PATHS
+            or any(normalized.startswith(prefix) for prefix in RUNTIME_BUILT_PREFIXES))
+
+
+def missing_repository_paths(path_refs: list[str], repo_root: Path = ROOT) -> list[str]:
+    """Return missing required package files, excluding explicit runtime-built paths."""
+    return [reference for reference in path_refs
+            if not is_runtime_built_path(reference) and not (repo_root / reference).exists()]
+
 
 def check_notebook(path: Path) -> dict:
     notebook = json.loads(path.read_text(encoding="utf-8"))
@@ -35,7 +59,7 @@ def check_notebook(path: Path) -> dict:
         if missing:
             raise AssertionError(f"{path.name}: unregistered conditions {missing}")
     path_refs = sorted(set(re.findall(r'"((?:codes|prompts|data|docs|results)/[^" ]+)"', joined)))
-    missing_paths = [ref for ref in path_refs if not (ROOT / ref).exists()]
+    missing_paths = missing_repository_paths(path_refs)
     if missing_paths:
         raise AssertionError(f"{path.name}: referenced repository paths not found: {missing_paths}")
     imports = sorted({node.names[0].name.split(".")[0] for source in code_cells
