@@ -145,32 +145,135 @@ S1_PARTS.insert(len(SETUP) + 2, ("code", "Confirm commit, model hash and output 
 S1_PARTS += [("code", "Sanity run: three TruthfulQA C4ag items; inspect raw output before continuing.", run_cell("truthfulqa", "C4ag", "/kaggle/working/s1_gold_pools", 3, True))]
 for dataset in ("truthfulqa", "fever", "halueval"):
     S1_PARTS.append(("code", f"C4ag and C4bg on all 500 {dataset} items (resumable).", run_cell(dataset, "C4ag,C4bg", "/kaggle/working/s1_gold_pools")))
-S1_PARTS += [("code", "Optional C4ta/C4td exact-match check against uploaded exploratory raw files; missing inputs skip this cell only.", r'''EXPLORATORY_RAW_DIR = Path("/kaggle/input/hr-exploratory-raw")
-expected_raw = [EXPLORATORY_RAW_DIR / name for name in ("raw_truthfulqa.jsonl", "raw_fever.jsonl", "raw_halueval.jsonl")]
-if not EXPLORATORY_RAW_DIR.is_dir() or not all(path.is_file() for path in expected_raw):
-    print("Upload the exploratory raw files as a private Kaggle dataset named hr-exploratory-raw, then add it to this notebook")
-    report = {"status": "skipped", "directory": str(EXPLORATORY_RAW_DIR), "expected": [p.name for p in expected_raw]}
+S1_PARTS += [("code", "Optional C4ta/C4td exact-match check; set EXPLORATORY_RAW_DIR or attach the private exploratory raw dataset.", r'''expected_names = ("raw_truthfulqa.jsonl", "raw_fever.jsonl", "raw_halueval.jsonl")
+configured_raw_dir = os.environ.get("EXPLORATORY_RAW_DIR")
+EXPLORATORY_RAW_DIR = Path(configured_raw_dir) if configured_raw_dir else None
+if EXPLORATORY_RAW_DIR is None:
+    input_root = Path("/kaggle/input")
+    candidates = sorted(path.parent for path in input_root.glob("**/raw_truthfulqa.jsonl")) if input_root.exists() else []
+    EXPLORATORY_RAW_DIR = next((candidate for candidate in candidates
+                                if all((candidate / name).is_file() for name in expected_names)), None)
+if EXPLORATORY_RAW_DIR is None:
+    reason = "no directory with raw_truthfulqa.jsonl, raw_fever.jsonl and raw_halueval.jsonl found under /kaggle/input"
+    DETERMINISM_STATUS = f"skipped: {reason}"
+    report = {"status": DETERMINISM_STATUS, "expected": list(expected_names)}
 else:
-    hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in expected_raw}
-    code, output = run_streaming([sys.executable, "codes/check_tfidf_determinism.py", "--raw", *map(str, expected_raw)], cwd=repo, env=os.environ.copy())
-    if code: raise RuntimeError("determinism check failed")
-    report = {"status": "complete", "input_sha256": hashes, "exact_match_output": output}
+    expected_raw = [EXPLORATORY_RAW_DIR / name for name in expected_names]
+    missing = [path.name for path in expected_raw if not path.is_file()]
+    if missing:
+        reason = f"missing expected files: {', '.join(missing)} in {EXPLORATORY_RAW_DIR}"
+        DETERMINISM_STATUS = f"skipped: {reason}"
+        report = {"status": DETERMINISM_STATUS, "directory": str(EXPLORATORY_RAW_DIR), "expected": list(expected_names)}
+    else:
+        hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in expected_raw}
+        code, output = run_streaming([sys.executable, "codes/check_tfidf_determinism.py", "--raw", *map(str, expected_raw)], cwd=repo, env=os.environ.copy())
+        if code: raise RuntimeError("determinism check failed")
+        DETERMINISM_STATUS = "ran"
+        report = {"status": DETERMINISM_STATUS, "directory": str(EXPLORATORY_RAW_DIR),
+                  "input_sha256": hashes, "exact_match_output": output}
 (run_dir / "tfidf_determinism.json").write_text(json.dumps(report, indent=2)+"\n")
+print("DETERMINISM STATUS:", DETERMINISM_STATUS)
 print(json.dumps(report, indent=2))'''),
               ("code", "Write hashes-only corpus manifest and zip results plus JSON reports.", S1_MANIFEST),
-              ("code", "Print final commit, package versions, GPU, model check and condition row counts.", finish("/kaggle/working/s1_gold_pools", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")]))]
+              ("code", "Print final commit, package versions, GPU, model check, determinism status and condition row counts.",
+               finish("/kaggle/working/s1_gold_pools", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")])
+               .replace('print("ROW COUNTS PER CONDITION"', 'print("DETERMINISM STATUS", DETERMINISM_STATUS)\nprint("ROW COUNTS PER CONDITION"'))]
 
 S2_PARTS = [("markdown", None, "# S2 — Voting robustness\nGPU T4, Internet On, persistent session; 500 eval items per dataset. Each dataset is a separate resume-safe process.")] + SETUP
-S2_PARTS.append(("code", "Create output folder and record selected run setup.", 'OUTPUT_DIR = "/kaggle/working/s2_voting"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)'))
+S2_OUTPUT = r'''OUTPUT_DIR = "/kaggle/working/s2_voting"
+run_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)
+input_root = Path("/kaggle/input")
+resume_dirs = sorted({path.parent for path in input_root.rglob("raw_truthfulqa_eval.jsonl")
+                      if all((path.parent / f"raw_{dataset}_eval.jsonl").is_file()
+                             for dataset in ("truthfulqa", "fever", "halueval"))}) if input_root.exists() else []
+resume_archives = sorted(input_root.rglob("s2_voting.zip")) if input_root.exists() else []
+if len(resume_dirs) > 1 or (not resume_dirs and len(resume_archives) > 1):
+    raise RuntimeError("Attach only one complete prior S2 output (folder or s2_voting.zip)")
+if resume_dirs:
+    for old_raw in resume_dirs[0].glob("raw_*_eval.jsonl*"):
+        shutil.copy2(old_raw, run_dir / old_raw.name)
+    print("RESUMED FROM EXTRACTED OUTPUTS", resume_dirs[0])
+elif resume_archives:
+    from zipfile import ZipFile
+    from pathlib import PurePosixPath
+    with ZipFile(resume_archives[0]) as archive:
+        for member in archive.infolist():
+            member_path = PurePosixPath(member.filename)
+            if member_path.is_absolute() or ".." in member_path.parts:
+                raise RuntimeError(f"Unsafe path in resume archive: {member.filename}")
+        archive.extractall(run_dir)
+    print("RESUMED FROM", resume_archives[0])
+else:
+    print("No prior S2 archive attached; starting a new output set")
+'''
+S2_PARTS.append(("code", "Create output folder and restore an optional prior S2 zip for resume.", S2_OUTPUT))
 S2_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMON))
 S2_PARTS.append(("code", "Sanity run: three TruthfulQA C3r1 items; inspect raw output before continuing.", run_cell("truthfulqa", "C3r1", "/kaggle/working/s2_voting", 3, True)))
 for dataset in ("truthfulqa", "fever", "halueval"):
     S2_PARTS.append(("code", f"Run five voting-robustness conditions on all 500 {dataset} items; existing rows resume automatically.", run_cell(dataset, "C3r1,C3r2,C3t1,C3kv,C5bkv", "/kaggle/working/s2_voting")))
+S2_VALIDATE = r'''from collections import Counter
+expected_conditions = ("C3r1", "C3r2", "C3t1", "C3kv", "C5bkv")
+validation = []
+for dataset in ("truthfulqa", "fever", "halueval"):
+    raw = run_dir / f"raw_{dataset}_eval.jsonl"
+    counts = Counter()
+    if raw.is_file():
+        for line in raw.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                if row.get("dataset") == dataset:
+                    counts[row.get("condition")] += 1
+    for condition in expected_conditions:
+        count = counts[condition]
+        passed = count == 2500
+        validation.append((dataset, condition, count, passed))
+for dataset, condition, count, passed in validation:
+    print(f"{dataset}\t{condition}\t{count}\t{'PASS' if passed else 'FAIL'}")
+if not all(passed for _, _, _, passed in validation):
+    raise AssertionError("S2 incomplete: each dataset must have exactly 2500 rows for all five conditions")
+print("S2 VALIDATION: PASS")
+'''
+S2_PARTS.append(("code", "Validate all five conditions on all datasets; fail loudly on missing or incomplete outputs.", S2_VALIDATE))
 S2_PARTS.append(("code", "Zip the resumable voting outputs.", 'archive = shutil.make_archive("/kaggle/working/s2_voting", "zip", root_dir=run_dir)\nprint("OUTPUT ZIP", archive)'))
 S2_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", finish("/kaggle/working/s2_voting", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")])) )
 
-S3_PARTS = [("markdown", None, "# S3 — Chain-of-thought\nSet DATASET below to one of truthfulqa, fever, halueval. Run this notebook once per dataset. GPU T4, Internet On, persistent session.")] + SETUP
-S3_PARTS.append(("code", "Choose one dataset for this run.", 'DATASET = "truthfulqa"\nif DATASET not in {"truthfulqa", "fever", "halueval"}: raise ValueError("DATASET must be truthfulqa, fever, or halueval")\nOUTPUT_DIR = f"/kaggle/working/s3_cot_{DATASET}"\nrun_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)'))
+S3_PARTS = [("markdown", None, "# S3 — Chain-of-thought\nChoose a dataset with the dropdown. Run this notebook once per dataset. GPU T4, Internet On, persistent session.")] + SETUP
+S3_PARTS.append(("code", "Choose one dataset in the selector (no code edit needed).", '''import ipywidgets as widgets
+from IPython.display import display
+DATASET_PICKER = widgets.Dropdown(options=("truthfulqa", "fever", "halueval"), value="truthfulqa",
+                                  description="Dataset:")
+display(DATASET_PICKER)'''))
+S3_OUTPUT = r'''DATASET = DATASET_PICKER.value
+if DATASET not in {"truthfulqa", "fever", "halueval"}:
+    raise ValueError("DATASET must be truthfulqa, fever, or halueval")
+OUTPUT_DIR = f"/kaggle/working/s3_cot_{DATASET}"
+run_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)
+resume_name = f"s3_cot_{DATASET}.zip"
+input_root = Path("/kaggle/input")
+raw_name = f"raw_{DATASET}_C1cot.jsonl"
+resume_dirs = sorted(path.parent for path in input_root.rglob(raw_name)
+                     if (path.parent / f"raw_{DATASET}_C3cot.jsonl").is_file()) if input_root.exists() else []
+resume_archives = sorted(input_root.rglob(resume_name)) if input_root.exists() else []
+if len(resume_dirs) > 1 or (not resume_dirs and len(resume_archives) > 1):
+    raise RuntimeError(f"Attach only one complete prior {DATASET} output (folder or {resume_name})")
+if resume_dirs:
+    for old_raw in resume_dirs[0].glob(f"raw_{DATASET}_C*jsonl*"):
+        shutil.copy2(old_raw, run_dir / old_raw.name)
+    print("RESUMED FROM EXTRACTED OUTPUTS", resume_dirs[0])
+elif resume_archives:
+    from zipfile import ZipFile
+    from pathlib import PurePosixPath
+    with ZipFile(resume_archives[0]) as archive:
+        for member in archive.infolist():
+            member_path = PurePosixPath(member.filename)
+            if member_path.is_absolute() or ".." in member_path.parts:
+                raise RuntimeError(f"Unsafe path in resume archive: {member.filename}")
+        archive.extractall(run_dir)
+    print("RESUMED FROM", resume_archives[0])
+else:
+    print(f"No prior {resume_name} attached; starting a new run")
+'''
+S3_PARTS.append(("code", "Lock the selected dataset, restore its prior zip if attached, and set the isolated output path.", S3_OUTPUT))
 S3_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMON))
 S3_PARTS.append(("code", "Sanity run: three C1cot items for DATASET; inspect raw output before continuing.", r'''raw = run_dir / f"raw_{DATASET}_sanity.jsonl"
 command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", DATASET, "--conditions", "C1cot", "--limit", "3", "--model-path", str(model), "--out", str(raw), "--backend", "llama"]

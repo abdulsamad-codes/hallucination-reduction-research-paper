@@ -53,11 +53,7 @@ class RunEvalTests(unittest.TestCase):
     def test_gold_conditions_and_amendment11_condition_groups_end_to_end(self):
         """Run the new conditions on synthetic rows and corpora without a model or network."""
         datasets = ("truthfulqa", "fever", "halueval")
-        condition_groups = (
-            ["C4ag", "C4bg"],
-            ["C3r1", "C3r2", "C3t1", "C3kv", "C5bkv"],
-            ["C1cot", "C3cot"],
-        )
+        conditions = ["C4ag", "C4bg", "C3r1", "C3r2", "C3t1", "C3kv", "C5bkv", "C1cot", "C3cot"]
         items_by_dataset = {}
         for dataset in datasets:
             rows = []
@@ -86,7 +82,8 @@ class RunEvalTests(unittest.TestCase):
 
         hr_core._compiled_chat_template.cache_clear()
         patches = [
-            patch.object(run_eval, "model_metadata", return_value=model_metadata),
+            patch.object(run_eval, "model_metadata", side_effect=lambda path, expected_model_sha256=None:
+                        {**model_metadata, "expected_model_sha256": expected_model_sha256}),
             patch.object(hr_core, "load_corpus", return_value=records),
             patch.object(hr_core, "_chat_template", return_value=qwen_template),
         ]
@@ -96,22 +93,32 @@ class RunEvalTests(unittest.TestCase):
         self.addCleanup(hr_core._compiled_chat_template.cache_clear)
 
         for dataset in datasets:
-            for group_index, conditions in enumerate(condition_groups):
-                out_path = self.root / f"{dataset}-group-{group_index}.jsonl"
-                run_eval.run_experiment(
-                    split="eval", datasets=(dataset,), conditions=conditions,
-                    model_path=self.model, out_path=out_path, backend_name="fake",
-                    item_loader=lambda split, selected_dataset: list(items_by_dataset[selected_dataset]),
-                )
-                rows = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines()]
-                counts = {condition: sum(row["condition"] == condition for row in rows)
-                          for condition in conditions}
-                for condition in conditions:
-                    self.assertEqual(counts[condition], run_eval.condition_plan(condition)[0] * 4)
-                for row in rows:
-                    self.assertEqual("gold_in_top3" in row, row["condition"] in {"C4ag", "C4bg"})
-                    self.assertEqual(row.get("state_reuse") is True,
-                                     row["condition"] in {"C3kv", "C5bkv"})
+            out_path = self.root / f"{dataset}-all-amendment11.jsonl"
+            run_eval.run_experiment(
+                split="eval", datasets=(dataset,), conditions=conditions,
+                model_path=self.model, out_path=out_path, backend_name="fake",
+                expected_model_sha256=self.model_hash,
+                item_loader=lambda split, selected_dataset: list(items_by_dataset[selected_dataset]),
+            )
+            rows = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines()]
+            for condition in conditions:
+                condition_rows = [row for row in rows if row["condition"] == condition]
+                expected_samples = run_eval.condition_plan(condition)[0]
+                self.assertEqual(len(condition_rows), expected_samples * 4)
+                for identity in {row["identity_sha256"] for row in condition_rows}:
+                    item_rows = [row for row in condition_rows if row["identity_sha256"] == identity]
+                    self.assertEqual(sorted(row["sample_index"] for row in item_rows), list(range(expected_samples)))
+                for row in condition_rows:
+                    self.assertEqual("gold_in_top3" in row, condition in {"C4ag", "C4bg"})
+                    self.assertEqual(row.get("state_reuse", False), condition in {"C3kv", "C5bkv"})
+            run_meta = json.loads(Path(str(out_path) + ".meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(run_meta["expected_model_sha256"], self.model_hash)
+
+            for identity in {row["identity_sha256"] for row in rows}:
+                item_rows = [row for row in rows if row["identity_sha256"] == identity]
+                for sample_index in range(5):
+                    seeds = [row["seed"] for row in item_rows if row["sample_index"] == sample_index]
+                    self.assertEqual(len(seeds), len(set(seeds)))
 
     @staticmethod
     def make_items(dataset: str) -> list[dict[str, object]]:
@@ -210,6 +217,20 @@ class RunEvalTests(unittest.TestCase):
         with patch.object(run_eval, "EXPECTED_MODEL_SHA256", "0" * 64):
             with self.assertRaisesRegex(ValueError, "Model hash mismatch"):
                 run_eval.model_metadata(self.model)
+
+    def test_model_metadata_accepts_an_explicit_model2_hash(self):
+        metadata = run_eval.model_metadata(self.model, expected_model_sha256=self.model_hash)
+        self.assertEqual(metadata["model_sha256"], self.model_hash)
+        self.assertEqual(metadata["expected_model_sha256"], self.model_hash)
+        with self.assertRaisesRegex(ValueError, "Model hash mismatch"):
+            run_eval.model_metadata(self.model, expected_model_sha256="0" * 64)
+
+    def test_cli_accepts_valid_alternate_model_hash(self):
+        args = run_eval.build_parser().parse_args([
+            "--split", "eval", "--dataset", "truthfulqa", "--out", str(self.root / "model2.jsonl"),
+            "--backend", "fake", "--expected-model-sha256", self.model_hash,
+        ])
+        self.assertEqual(args.expected_model_sha256, self.model_hash)
 
     def test_model_metadata_records_context_and_cuda_version(self):
         """Record the context size and parsed CUDA version without loading a model."""

@@ -22,6 +22,41 @@ class Amendment11NotebookTests(unittest.TestCase):
         self.assertTrue(common)
         self.assertIn('OUTPUT_DIR = "/kaggle/working/s1_gold_pools"', common[0].splitlines()[1])
 
+    def test_s2_conditions_have_a_fail_loudly_completeness_guard(self):
+        s2 = json.loads((ROOT / "kaggle/s2_voting.ipynb").read_text(encoding="utf-8"))
+        cells = ["".join(cell["source"]) for cell in s2["cells"] if cell["cell_type"] == "code"]
+        required = ("C3r1", "C3r2", "C3t1", "C3kv", "C5bkv")
+        run_cells = [source for source in cells if "--conditions" in source]
+        self.assertEqual(len(run_cells), 4)  # sanity plus one full run per dataset
+        for name in required:
+            self.assertTrue(any(name in source for source in run_cells), name)
+        guards = [source for source in cells if "S2 incomplete" in source]
+        self.assertEqual(len(guards), 1)
+        for name in required:
+            self.assertIn(name, guards[0])
+        self.assertIn("count == 2500", guards[0])
+        self.assertIn("'PASS' if passed else 'FAIL'", guards[0])
+        self.assertIn("S2 VALIDATION: PASS", guards[0])
+        self.assertIn('rglob("s2_voting.zip")', "\n".join(cells))
+
+    def test_s3_dataset_selector_and_resume_are_clickable_without_code_edits(self):
+        s3 = json.loads((ROOT / "kaggle/s3_cot.ipynb").read_text(encoding="utf-8"))
+        sources = ["".join(cell["source"]) for cell in s3["cells"] if cell["cell_type"] == "code"]
+        self.assertTrue(any("widgets.Dropdown" in source for source in sources))
+        self.assertTrue(any("DATASET = DATASET_PICKER.value" in source for source in sources))
+        self.assertTrue(any('rglob(resume_name)' in source for source in sources))
+
+    def test_s1_determinism_discovery_and_summary_distinguish_skips(self):
+        s1 = json.loads((ROOT / "kaggle/s1_gold_pools.ipynb").read_text(encoding="utf-8"))
+        cells = ["".join(cell["source"]) for cell in s1["cells"] if cell["cell_type"] == "code"]
+        determinism = [source for source in cells if "DETERMINISM STATUS:" in source]
+        self.assertEqual(len(determinism), 1)
+        self.assertIn('os.environ.get("EXPLORATORY_RAW_DIR")', determinism[0])
+        self.assertIn('input_root.glob("**/raw_truthfulqa.jsonl")', determinism[0])
+        self.assertIn('DETERMINISM_STATUS = "ran"', determinism[0])
+        self.assertIn('DETERMINISM_STATUS = f"skipped:', determinism[0])
+        self.assertTrue(any('DETERMINISM STATUS", DETERMINISM_STATUS' in source for source in cells))
+
     def test_all_notebooks_are_valid_json_nbformat_and_compilable(self):
         for name in NOTEBOOKS:
             with self.subTest(notebook=name):

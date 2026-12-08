@@ -212,13 +212,16 @@ def random_passage_hits(corpus_ids: list[str], identity_sha256: str, top_k: int 
     return [{"id": corpus_ids[index], "rank": rank, "score": 0.0} for rank, index in enumerate(chosen, 1)]
 
 
-def model_metadata(model_path: Path) -> dict[str, Any]:
+def model_metadata(model_path: Path, expected_model_sha256: str | None = None) -> dict[str, Any]:
     """Verify expected model bytes and assemble software and hardware metadata."""
     if not model_path.is_file():
         raise FileNotFoundError(f"Model file not found: {model_path}")
     actual_sha = file_sha256(model_path)
-    if actual_sha.lower() != EXPECTED_MODEL_SHA256:
-        raise ValueError(f"Model hash mismatch: expected {EXPECTED_MODEL_SHA256}, got {actual_sha}")
+    expected_sha = (expected_model_sha256 or EXPECTED_MODEL_SHA256).lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+        raise ValueError(f"Expected model SHA-256 must be 64 hexadecimal characters: {expected_sha!r}")
+    if actual_sha.lower() != expected_sha:
+        raise ValueError(f"Model hash mismatch: expected {expected_sha}, got {actual_sha}")
     manifest_sha = hr_core.sha256_bytes((ROOT / "prompts/MANIFEST.json").read_bytes())
     audit_sha = hr_core.sha256_bytes((ROOT / "results/pilot/corpus_audit.json").read_bytes())
     commit_file = ROOT / "REPO_COMMIT.txt"
@@ -241,7 +244,7 @@ def model_metadata(model_path: Path) -> dict[str, Any]:
             "n_ctx": 2048, "cuda_version": cuda_version,
             "hardware": {"nvidia_smi": nvidia_smi,
                          "lscpu_head": command_capture(["lscpu"])},
-            "expected_model_sha256": EXPECTED_MODEL_SHA256}
+            "expected_model_sha256": expected_sha}
 
 
 def run_experiment(
@@ -249,10 +252,11 @@ def run_experiment(
     model_path: Path, out_path: Path, backend_name: str, n_gpu_layers: int = -1,
     n_threads: int | None = None, limit: int | None = None, reverse: bool = False,
     dry_run_check: bool = False, backend: Any | None = None,
+    expected_model_sha256: str | None = None,
     item_loader: Callable[[str, str], list[dict[str, Any]]] = load_indexed_items,
 ) -> int:
     """Run selected conditions and return the number of new generation calls."""
-    metadata = model_metadata(model_path)
+    metadata = model_metadata(model_path, expected_model_sha256=expected_model_sha256)
     metadata.update({"split": split, "datasets": list(datasets), "backend": backend_name,
                      "n_gpu_layers": n_gpu_layers, "n_threads": n_threads,
                      "n_ctx": metadata.get("n_ctx", 2048), "cuda_version": metadata.get("cuda_version"),
@@ -414,6 +418,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dataset", choices=(*DATASETS, "all"), required=True)
     parser.add_argument("--conditions", help="Comma-separated frozen condition names")
     parser.add_argument("--model-path", type=Path, default=ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf")
+    parser.add_argument("--expected-model-sha256", help="Expected model digest; defaults to the frozen 3B model hash")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--backend", choices=("llama", "fake"), default="llama")
     parser.add_argument("--n-gpu-layers", type=int, default=-1)
@@ -429,6 +434,8 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.limit is not None and args.limit < 0:
         raise SystemExit("--limit must be nonnegative")
+    if args.expected_model_sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", args.expected_model_sha256):
+        raise SystemExit("--expected-model-sha256 must be exactly 64 hexadecimal characters")
     datasets = DATASETS if args.dataset == "all" else (args.dataset,)
     conditions = args.conditions.split(",") if args.conditions is not None else None
     for dataset in datasets:
@@ -436,7 +443,8 @@ def main(argv: list[str] | None = None) -> None:
     run_experiment(split=args.split, datasets=datasets, conditions=conditions,
                    model_path=args.model_path, out_path=args.out, backend_name=args.backend,
                    n_gpu_layers=args.n_gpu_layers, n_threads=args.n_threads, limit=args.limit,
-                   reverse=args.reverse, dry_run_check=args.dry_run_check)
+                   reverse=args.reverse, dry_run_check=args.dry_run_check,
+                   expected_model_sha256=args.expected_model_sha256)
 
 
 if __name__ == "__main__":
