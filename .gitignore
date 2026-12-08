@@ -35,3 +35,6 @@ results/pilot/attempt2/raw.jsonl
 results/pilot/attempt2/repro_forward.jsonl
 results/pilot/attempt2/repro_fresh.jsonl
 results/pilot/attempt2/repro_reverse.jsonl
+versions/
+results/**/*.zip
+_paper/
