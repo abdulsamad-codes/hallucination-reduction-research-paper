@@ -311,13 +311,18 @@ def run_experiment(
             metadata["index_build_s"][dataset] = build_times
             corpus_ids = list(records_by_id)  # corpus file order, used by the random-passage control
             for item in items:
-                if any(condition in STATE_REUSE_CONDITIONS for condition in selected_conditions):
-                    reset = getattr(backend, "reset", None)
-                    if callable(reset):
-                        reset()
                 retrieval_cache: dict[str, tuple[list[dict[str, Any]], float]] = {}
                 for condition in selected_conditions:
                     samples, temperature, top_p, top_k, retrieval_kind = condition_plan(condition)
+                    if condition in STATE_REUSE_CONDITIONS:
+                        existing_samples = {index for index in range(samples)
+                                            if writer.contains(dataset, condition, item["identity_sha256"], index)}
+                        if existing_samples and len(existing_samples) != samples:
+                            raise RuntimeError(
+                                f"Cannot resume partial KV-reuse item: dataset={dataset} condition={condition} "
+                                f"item_id={item['identity_sha256']} completed_samples={sorted(existing_samples)}; "
+                                "remove this incomplete item's rows or rerun the condition from the beginning"
+                            )
                     max_tokens = generation_max_tokens(condition)
                     retrieval_ms = None
                     if condition == "C4e":
@@ -362,9 +367,14 @@ def run_experiment(
                         if writer.contains(dataset, condition, item["identity_sha256"], sample_index):
                             continue
                         sample_seed = hr_core.per_sample_seed(item["identity_sha256"], condition, sample_index)
-                        if condition in STATE_REUSE_CONDITIONS and isinstance(backend, hr_core.LlamaCppBackend):
+                        cache_cleared = condition not in STATE_REUSE_CONDITIONS or sample_index == 0
+                        reset = getattr(backend, "reset", None)
+                        if cache_cleared and callable(reset):
+                            reset()
+                        if isinstance(backend, hr_core.LlamaCppBackend):
                             output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
-                                rendered, temperature, top_p, top_k, max_tokens, sample_seed, reset_cache=False)
+                                rendered, temperature, top_p, top_k, max_tokens, sample_seed,
+                                reset_cache=False, item_id=item["identity_sha256"], sample_index=sample_index)
                         else:
                             output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
                                 rendered, temperature, top_p, top_k, max_tokens, sample_seed)
@@ -392,6 +402,7 @@ def run_experiment(
                                "option_swapped": prompt_item.get("option_data", {}).get("swapped"),
                                "truncated": truncated, "raw_output": output, "parsed_label": parsed,
                                "correct": parsed == condition_gold, "gold": condition_gold,
+                               "cache_cleared": cache_cleared,
                                **({"state_reuse": condition in STATE_REUSE_CONDITIONS}
                                   if condition in VOTING_ROBUSTNESS_CONDITIONS else {}),
                                **({"gold_in_top3": gold_in_top3} if condition in GOLD_CORPUS_CONDITIONS else {}),

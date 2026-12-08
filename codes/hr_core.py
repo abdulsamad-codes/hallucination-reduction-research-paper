@@ -319,18 +319,31 @@ class LlamaCppBackend:
         if n_threads is not None:
             options["n_threads"] = n_threads
         self.llm = Llama(**options)
+        self._cache_tokens = 0
 
     def reset(self) -> None:
         """Clear the model's KV cache before an independent generation."""
         self.llm.reset()
+        self._cache_tokens = 0
 
     def generate(self, rendered_prompt: str, temperature: float, top_p: float,
-                 top_k: int, max_tokens: int, seed: int, *, reset_cache: bool = True) -> tuple[str, int, int, float]:
+                 top_k: int, max_tokens: int, seed: int, *, reset_cache: bool = True,
+                 item_id: str | None = None, sample_index: int | None = None,
+                 context_size: int = 2048) -> tuple[str, int, int, float]:
+        if not hasattr(self, "_cache_tokens"):
+            self._cache_tokens = 0
         if reset_cache:
-            self.llm.reset()
+            self.reset()
         tokens = self.llm.tokenize(rendered_prompt.encode("utf-8"), add_bos=False, special=True)
-        if len(tokens) + max_tokens > 2048:
-            raise AssertionError(f"Prompt token budget exceeded before generation: {len(tokens)} + {max_tokens} > 2048")
+        required = self._cache_tokens + len(tokens) + max_tokens
+        if required > context_size:
+            raise RuntimeError(
+                "KV context budget exceeded before generation: "
+                f"item_id={item_id or '<unknown>'} sample_index={sample_index if sample_index is not None else '<unknown>'} "
+                f"cached_tokens={self._cache_tokens} prompt_tokens={len(tokens)} "
+                f"max_tokens={max_tokens} required_tokens={required} context_size={context_size}; "
+                "cache was not cleared mid-item"
+            )
         if self.llm.detokenize(tokens, special=True).decode("utf-8") != rendered_prompt:
             raise AssertionError("Rendered prompt token round-trip changed the prompt")
         started = time.perf_counter()
@@ -348,7 +361,10 @@ class LlamaCppBackend:
         latency = (time.perf_counter() - started) * 1000
         text = result["choices"][0]["text"]
         usage = result.get("usage", {})
-        return text, int(usage.get("prompt_tokens", len(tokens))), int(usage.get("completion_tokens", 0)), latency
+        prompt_count = int(usage.get("prompt_tokens", len(tokens)))
+        completion_count = int(usage.get("completion_tokens", 0))
+        self._cache_tokens += len(tokens) + completion_count
+        return text, prompt_count, completion_count, latency
 
 
 class JsonlResultWriter:

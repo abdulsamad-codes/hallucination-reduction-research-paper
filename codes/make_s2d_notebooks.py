@@ -208,9 +208,29 @@ else:
 '''
 S2_PARTS.append(("code", "Create output folder and restore an optional prior S2 zip for resume.", S2_OUTPUT))
 S2_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMON))
-S2_PARTS.append(("code", "Sanity run: three TruthfulQA C3r1 items; inspect raw output before continuing.", run_cell("truthfulqa", "C3r1", "/kaggle/working/s2_voting", 3, True)))
+S2_KV_SANITY = r'''repo = Path("/kaggle/working/repo")
+for condition in ("C3kv", "C5bkv"):
+    raw = run_dir / f"raw_truthfulqa_sanity_{condition}.jsonl"
+    command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", "truthfulqa",
+               "--conditions", condition, "--limit", "3", "--model-path", str(model),
+               "--out", str(raw), "--backend", "llama"]
+    code, output = run_streaming(command, cwd=repo, env=os.environ.copy())
+    if code:
+        raise RuntimeError(f"{condition} sanity run failed; see output")
+    rows = [json.loads(line) for line in raw.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(rows) == 15, f"{condition}: expected 15 rows, found {len(rows)}"
+    flags = [row["cache_cleared"] for row in rows]
+    print(condition, "cache_cleared:", flags)
+    for item_id in {row["identity_sha256"] for row in rows}:
+        item_rows = [row for row in rows if row["identity_sha256"] == item_id]
+        assert len(item_rows) == 5, f"{condition}/{item_id}: missing sample row"
+        assert [row["sample_index"] for row in item_rows] == list(range(5))
+        assert [row["cache_cleared"] for row in item_rows] == [True, False, False, False, False]
+    assert all(row.get("state_reuse") is True for row in rows)
+print("KV SANITY: PASS")'''
+S2_PARTS.append(("code", "KV cache sanity: three TruthfulQA items each for C3kv and C5bkv; separate files, all five samples required.", S2_KV_SANITY))
 for dataset in ("truthfulqa", "fever", "halueval"):
-    S2_PARTS.append(("code", f"Run five voting-robustness conditions on all 500 {dataset} items; existing rows resume automatically.", run_cell(dataset, "C3r1,C3r2,C3t1,C3kv,C5bkv", "/kaggle/working/s2_voting")))
+    S2_PARTS.append(("code", f"Resume only missing KV conditions C3kv/C5bkv on all 500 {dataset} items; completed C3r1/C3r2/C3t1 rows are preserved.", run_cell(dataset, "C3kv,C5bkv", "/kaggle/working/s2_voting")))
 S2_VALIDATE = r'''from collections import Counter
 expected_conditions = ("C3r1", "C3r2", "C3t1", "C3kv", "C5bkv")
 validation = []

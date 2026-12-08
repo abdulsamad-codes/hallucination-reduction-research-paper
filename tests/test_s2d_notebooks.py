@@ -28,8 +28,6 @@ class Amendment11NotebookTests(unittest.TestCase):
         required = ("C3r1", "C3r2", "C3t1", "C3kv", "C5bkv")
         run_cells = [source for source in cells if "--conditions" in source]
         self.assertEqual(len(run_cells), 4)  # sanity plus one full run per dataset
-        for name in required:
-            self.assertTrue(any(name in source for source in run_cells), name)
         guards = [source for source in cells if "S2 incomplete" in source]
         self.assertEqual(len(guards), 1)
         for name in required:
@@ -38,6 +36,14 @@ class Amendment11NotebookTests(unittest.TestCase):
         self.assertIn("'PASS' if passed else 'FAIL'", guards[0])
         self.assertIn("S2 VALIDATION: PASS", guards[0])
         self.assertIn('rglob("s2_voting.zip")', "\n".join(cells))
+        self.assertIn('raw_truthfulqa_sanity_{condition}.jsonl', run_cells[0])
+        self.assertIn('"--limit", "3"', run_cells[0])
+        self.assertIn('"--conditions", "C3kv,C5bkv"', run_cells[1])
+        self.assertIn("KV SANITY: PASS", run_cells[0])
+        for source in run_cells[1:]:
+            self.assertIn('"--conditions", "C3kv,C5bkv"', source)
+        for name in ("C3r1", "C3r2", "C3t1"):
+            self.assertNotIn(f'"--conditions", "{name}', "\n".join(run_cells))
 
     def test_s3_dataset_selector_and_resume_are_clickable_without_code_edits(self):
         s3 = json.loads((ROOT / "kaggle/s3_cot.ipynb").read_text(encoding="utf-8"))
