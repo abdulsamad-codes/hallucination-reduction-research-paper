@@ -40,6 +40,9 @@ class Amendment11NotebookTests(unittest.TestCase):
         self.assertIn('"--limit", "3"', run_cells[0])
         self.assertIn('"--conditions", "C3kv,C5bkv"', run_cells[1])
         self.assertIn("KV SANITY: PASS", run_cells[0])
+        self.assertIn('"reused_prefix_tokens"', run_cells[0])
+        self.assertIn('row["cached_tokens"] < 2048', run_cells[0])
+        self.assertIn('condition == "C5bkv"', run_cells[0])
         for source in run_cells[1:]:
             self.assertIn('"--conditions", "C3kv,C5bkv"', source)
         for name in ("C3r1", "C3r2", "C3t1"):

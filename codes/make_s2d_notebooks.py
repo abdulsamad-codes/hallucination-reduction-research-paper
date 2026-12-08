@@ -230,12 +230,22 @@ for condition in ("C3kv", "C5bkv"):
     rows = [json.loads(line) for line in raw.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert len(rows) == 15, f"{condition}: expected 15 rows, found {len(rows)}"
     flags = [row["cache_cleared"] for row in rows]
-    print(condition, "cache_cleared:", flags)
+    print(condition, "cache_cleared flags:", flags)
     for item_id in {row["identity_sha256"] for row in rows}:
         item_rows = [row for row in rows if row["identity_sha256"] == item_id]
         assert len(item_rows) == 5, f"{condition}/{item_id}: missing sample row"
         assert [row["sample_index"] for row in item_rows] == list(range(5))
         assert [row["cache_cleared"] for row in item_rows] == [True, False, False, False, False]
+        for row in item_rows:
+            print(condition, item_id, row["sample_index"],
+                  "cache_cleared=", row["cache_cleared"],
+                  "reused_prefix_tokens=", row["reused_prefix_tokens"],
+                  "cached_tokens=", row["cached_tokens"])
+            assert row["cached_tokens"] < 2048, f"{condition}/{item_id}/{row['sample_index']}: context overflow"
+            if condition == "C5bkv" and row["sample_index"] in {1, 2, 3, 4}:
+                assert row["reused_prefix_tokens"] > 0.5 * row["prompt_tokens"], (
+                    f"{condition}/{item_id}/{row['sample_index']}: prompt prefix was not reused"
+                )
     assert all(row.get("state_reuse") is True for row in rows)
 print("KV SANITY: PASS")'''
 S2_PARTS.append(("code", "KV cache sanity: three TruthfulQA items each for C3kv and C5bkv; separate files, all five samples required.", S2_KV_SANITY))

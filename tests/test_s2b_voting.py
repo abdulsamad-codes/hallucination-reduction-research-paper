@@ -35,47 +35,81 @@ class TrackingLlamaBackend(hr_core.LlamaCppBackend):
     def reset(self):
         self.explicit_resets += 1
 
-    def generate(self, rendered_prompt, temperature, top_p, top_k, max_tokens, seed, *, reset_cache=True,
+    def generate(self, rendered_prompt, temperature, top_p, top_k, max_tokens, seed, *, clear_cache_before=True,
                  item_id=None, sample_index=None, context_size=2048):
-        self.generation_reset_flags.append(reset_cache)
+        self.generation_reset_flags.append(clear_cache_before)
         self.seed_values.append(seed)
         return "A", 10, 1, 0.1
 
 
 class FiniteContextLlama:
-    """Exercise the llama.cpp reset hand-off without importing or loading llama_cpp."""
-    def __init__(self):
-        self.cached_tokens = 0
+    """Model llama-cpp 0.3.37 prefix trimming with a fixed-size fake context."""
+    def __init__(self, n_ctx=2048):
+        self.n_ctx = n_ctx
+        self.input_ids = []
+        self.n_tokens = 0
         self.reset_calls = 0
+        self.max_cached_tokens = 0
         self.last_prompt = b""
+        self.last_reused_prefix_tokens = 0
 
     def reset(self):
         self.reset_calls += 1
-        self.cached_tokens = 0
+        self.input_ids = []
+        self.n_tokens = 0
 
     def tokenize(self, prompt, add_bos=False, special=True):
         self.last_prompt = prompt
-        return list(range(279))
+        prompt_marker = int(hashlib.sha256(prompt).hexdigest()[:8], 16)
+        return [prompt_marker, *range(1, 443)]
 
     def detokenize(self, tokens, special=True):
         return self.last_prompt
 
     def generate(self, prompt_tokens, reset=True, max_tokens=16, **kwargs):
+        tokens = list(prompt_tokens)
+        self.last_reused_prefix_tokens = 0
+        if reset and self.n_tokens > 0:
+            longest_prefix = 0
+            for previous, current in zip(self.input_ids[:self.n_tokens], tokens):
+                if previous != current:
+                    break
+                longest_prefix += 1
+            prompt_consumed = longest_prefix == len(tokens)
+            exact_cached = self.n_tokens == len(tokens) and prompt_consumed
+            if exact_cached:
+                self.last_reused_prefix_tokens = len(tokens)
+                tokens = []
+                reset = False
+            else:
+                reuse_prefix = longest_prefix - 1 if prompt_consumed else longest_prefix
+                if reuse_prefix > 0:
+                    self.last_reused_prefix_tokens = reuse_prefix
+                    self.input_ids = self.input_ids[:reuse_prefix]
+                    self.n_tokens = reuse_prefix
+                    tokens = tokens[reuse_prefix:]
+                    reset = False
         if reset:
             self.reset()
-        if self.cached_tokens + len(prompt_tokens) + max_tokens > 2048:
+        required = self.n_tokens + len(tokens) + max_tokens
+        if required > self.n_ctx:
             raise RuntimeError("decode: failed to find a memory slot for batch of size 279")
-        self.cached_tokens += len(prompt_tokens) + max_tokens
-        return []
+        self.input_ids.extend(tokens)
+        self.n_tokens = len(self.input_ids)
+        generated = [7000 + index for index in range(max_tokens)]
+        self.input_ids.extend(generated)
+        self.n_tokens = len(self.input_ids)
+        self.max_cached_tokens = max(self.max_cached_tokens, self.n_tokens)
+        return generated
 
     def create_completion(self, prompt, max_tokens, seed, temperature, top_p, top_k):
-        self.generate(prompt, max_tokens=max_tokens)
+        completion = self.generate(prompt, max_tokens=max_tokens)
         return {"choices": [{"text": "A"}],
-                "usage": {"prompt_tokens": len(prompt), "completion_tokens": max_tokens}}
+                "usage": {"prompt_tokens": len(prompt), "completion_tokens": len(completion)}}
 
 
 class VotingRobustnessTests(unittest.TestCase):
-    def test_finite_context_fake_llama_resets_each_kv_condition_and_item(self):
+    def test_finite_context_fake_llama_uses_prefix_reuse_without_prompt_stacking(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             model = root / "fake.gguf"
@@ -105,21 +139,30 @@ class VotingRobustnessTests(unittest.TestCase):
                 active_patch.start()
                 self.addCleanup(active_patch.stop)
             output = root / "finite-context.jsonl"
-            conditions = ["C3r1", "C3r2", "C3t1", "C3kv", "C5bkv"]
+            conditions = ["C3r1", "C3kv", "C5bkv"]
             run_eval.run_experiment(
                 split="eval", datasets=("truthfulqa",), conditions=conditions,
                 model_path=model, out_path=output, backend_name="llama", backend=backend,
                 item_loader=lambda split, dataset: make_items(dataset),
             )
             rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(rows), 50)
-            self.assertEqual(sum(backend.llm.reset_calls for _ in (0,)), 34)
+            self.assertEqual(len(rows), 30)
+            self.assertEqual(backend.llm.max_cached_tokens, 459)
+            self.assertLessEqual(backend.llm.max_cached_tokens, 443 + 16 + 16)
             for item_id in {row["identity_sha256"] for row in rows}:
                 for condition in conditions:
                     condition_rows = [row for row in rows if row["identity_sha256"] == item_id
                                       and row["condition"] == condition]
-                    self.assertEqual([row["cache_cleared"] for row in condition_rows],
-                                     [True] + [condition not in {"C3kv", "C5bkv"}] * 4)
+                    if condition == "C3r1":
+                        self.assertTrue(all(row["cache_cleared"] is True for row in condition_rows))
+                        self.assertEqual([row["reused_prefix_tokens"] for row in condition_rows], [0] * 5)
+                    else:
+                        self.assertEqual([row["cache_cleared"] for row in condition_rows],
+                                         [True, False, False, False, False])
+                        self.assertEqual(condition_rows[0]["reused_prefix_tokens"], 0)
+                        self.assertTrue(all(row["reused_prefix_tokens"] >= 443 - 2
+                                            for row in condition_rows[1:]))
+                        self.assertTrue(all(row["cached_tokens"] <= 2048 for row in condition_rows))
 
     def test_condition_registration_plans_defaults_and_seed_recipes(self):
         names = ("C3r1", "C3r2", "C3t1", "C3kv", "C5bkv")

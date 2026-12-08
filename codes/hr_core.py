@@ -336,45 +336,71 @@ class LlamaCppBackend:
         """Clear the model's KV cache before an independent generation."""
         self.llm.reset()
         self._cache_tokens = 0
+        self.last_reused_prefix_tokens = 0
+        self.last_cached_tokens = 0
+
+    def _cached_token_ids(self) -> list[int]:
+        """Read the model's current token ids for the same prefix match llama.cpp uses."""
+        cached = getattr(self.llm, "_input_ids", None)
+        if cached is None:
+            cached = getattr(self.llm, "input_ids", None)
+            if cached is None:
+                return []
+            count = int(getattr(self.llm, "n_tokens", len(cached)))
+            cached = cached[:count]
+        if hasattr(cached, "tolist"):
+            cached = cached.tolist()
+        return [int(token) for token in cached]
 
     def generate(self, rendered_prompt: str, temperature: float, top_p: float,
-                 top_k: int, max_tokens: int, seed: int, *, reset_cache: bool = True,
+                 top_k: int, max_tokens: int, seed: int, *, clear_cache_before: bool = True,
                  item_id: str | None = None, sample_index: int | None = None,
                  context_size: int = 2048) -> tuple[str, int, int, float]:
         if not hasattr(self, "_cache_tokens"):
             self._cache_tokens = 0
-        if reset_cache:
+        if clear_cache_before:
             self.reset()
         tokens = self.llm.tokenize(rendered_prompt.encode("utf-8"), add_bos=False, special=True)
-        required = self._cache_tokens + len(tokens) + max_tokens
+        previous_tokens = self._cached_token_ids()
+        longest_prefix = 0
+        for old_token, new_token in zip(previous_tokens, tokens):
+            if old_token != new_token:
+                break
+            longest_prefix += 1
+        prompt_consumed = longest_prefix == len(tokens)
+        exact_prompt_cached = (len(previous_tokens) == len(tokens) and prompt_consumed
+                               and not getattr(self.llm, "_requires_eval", False))
+        reused_prefix_tokens = (len(tokens) if exact_prompt_cached else
+                                max(0, longest_prefix - 1) if prompt_consumed else longest_prefix)
+        new_prompt_tokens = len(tokens) - reused_prefix_tokens
+        required = reused_prefix_tokens + new_prompt_tokens + max_tokens
+        self.last_reused_prefix_tokens = reused_prefix_tokens
         if required > context_size:
             raise RuntimeError(
                 "KV context budget exceeded before generation: "
                 f"item_id={item_id or '<unknown>'} sample_index={sample_index if sample_index is not None else '<unknown>'} "
-                f"cached_tokens={self._cache_tokens} prompt_tokens={len(tokens)} "
+                f"cached_tokens={len(previous_tokens)} prompt_tokens={len(tokens)} "
+                f"reused_prefix_tokens={reused_prefix_tokens} new_prompt_tokens={new_prompt_tokens} "
                 f"max_tokens={max_tokens} required_tokens={required} context_size={context_size}; "
                 "cache was not cleared mid-item"
             )
         if self.llm.detokenize(tokens, special=True).decode("utf-8") != rendered_prompt:
             raise AssertionError("Rendered prompt token round-trip changed the prompt")
         started = time.perf_counter()
-        if not reset_cache:
-            original_generate = self.llm.generate
-            def generate_without_reset(prompt_tokens: list[int], **kwargs: Any) -> Any:
-                return original_generate(prompt_tokens, reset=False, **kwargs)
-            self.llm.generate = generate_without_reset
-        try:
-            result = self.llm.create_completion(prompt=tokens, max_tokens=max_tokens, seed=seed,
-                temperature=temperature, top_p=top_p, top_k=top_k)
-        finally:
-            if not reset_cache:
-                self.llm.generate = original_generate
+        # Do not override llama-cpp's reset=True default: in 0.3.37 it trims
+        # divergent KV state to the longest common prompt prefix before decoding.
+        result = self.llm.create_completion(prompt=tokens, max_tokens=max_tokens, seed=seed,
+            temperature=temperature, top_p=top_p, top_k=top_k)
         latency = (time.perf_counter() - started) * 1000
         text = result["choices"][0]["text"]
         usage = result.get("usage", {})
         prompt_count = int(usage.get("prompt_tokens", len(tokens)))
         completion_count = int(usage.get("completion_tokens", 0))
-        self._cache_tokens += len(tokens) + completion_count
+        actual_cached_tokens = getattr(self.llm, "n_tokens", None)
+        if actual_cached_tokens is None:
+            actual_cached_tokens = len(self._cached_token_ids())
+        self._cache_tokens = int(actual_cached_tokens)
+        self.last_cached_tokens = self._cache_tokens
         return text, prompt_count, completion_count, latency
 
 

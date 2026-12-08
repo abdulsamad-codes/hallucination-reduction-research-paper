@@ -374,7 +374,7 @@ def run_experiment(
                         if isinstance(backend, hr_core.LlamaCppBackend):
                             output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
                                 rendered, temperature, top_p, top_k, max_tokens, sample_seed,
-                                reset_cache=False, item_id=item["identity_sha256"], sample_index=sample_index)
+                                clear_cache_before=False, item_id=item["identity_sha256"], sample_index=sample_index)
                         else:
                             output, prompt_tokens, completion_tokens, latency_ms = backend.generate(
                                 rendered, temperature, top_p, top_k, max_tokens, sample_seed)
@@ -403,6 +403,9 @@ def run_experiment(
                                "truncated": truncated, "raw_output": output, "parsed_label": parsed,
                                "correct": parsed == condition_gold, "gold": condition_gold,
                                "cache_cleared": cache_cleared,
+                               "reused_prefix_tokens": int(getattr(backend, "last_reused_prefix_tokens", 0)),
+                               "cached_tokens": int(getattr(backend, "last_cached_tokens",
+                                                             prompt_tokens + completion_tokens)),
                                **({"state_reuse": condition in STATE_REUSE_CONDITIONS}
                                   if condition in VOTING_ROBUSTNESS_CONDITIONS else {}),
                                **({"gold_in_top3": gold_in_top3} if condition in GOLD_CORPUS_CONDITIONS else {}),

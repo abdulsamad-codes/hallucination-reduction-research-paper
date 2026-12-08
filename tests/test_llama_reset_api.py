@@ -34,9 +34,9 @@ class LlamaResetApiTests(unittest.TestCase):
         backend.generate("prompt", 0.0, 1.0, 1, 16, 1)
         self.assertEqual(backend.llm.reset_calls, 1)
         self.assertEqual(backend.llm.generate_reset_values, [True])
-        backend.generate("prompt", 0.7, 0.9, 40, 16, 2, reset_cache=False)
+        backend.generate("prompt", 0.7, 0.9, 40, 16, 2, clear_cache_before=False)
         self.assertEqual(backend.llm.reset_calls, 1)
-        self.assertEqual(backend.llm.generate_reset_values, [True, False])
+        self.assertEqual(backend.llm.generate_reset_values, [True, True])
         self.assertEqual(backend.llm.generate.__func__, FakeLlama.generate)
 
 

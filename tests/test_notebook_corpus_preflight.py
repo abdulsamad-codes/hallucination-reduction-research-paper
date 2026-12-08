@@ -34,7 +34,7 @@ def builds_or_checks_corpora(source):
 class NotebookCorpusPreflightTests(unittest.TestCase):
     def test_every_retrieval_notebook_builds_corpora_before_first_retrieval(self):
         failures = []
-        for notebook_path in sorted((ROOT / "kaggle").glob("s*.ipynb")):
+        for notebook_path in sorted((ROOT / "kaggle").glob("*.ipynb")):
             cells = json.loads(notebook_path.read_text(encoding="utf-8"))["cells"]
             built = False
             for index, cell in enumerate(cells):
