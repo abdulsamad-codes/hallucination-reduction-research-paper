@@ -128,6 +128,16 @@ archive = shutil.make_archive("/kaggle/working/results_model2", "zip", root_dir=
 print("MODEL2 OUTPUT ZIP", archive)
 '''
 
+CORPUS_BUILD = r'''repo = Path("/kaggle/working/repo")
+code, output = run_streaming([sys.executable, "codes/build_corpora.py"], cwd=repo, env=os.environ.copy())
+if code:
+    raise RuntimeError("Corpus build failed; see the output above and check Kaggle Internet/data access")
+required_corpora = ("truthfulqa_general.jsonl", "fever_leakfree.jsonl", "halueval_leakfree.jsonl")
+missing = [name for name in required_corpora if not (repo / "data/corpora" / name).is_file()]
+if missing:
+    raise RuntimeError(f"Corpus build incomplete; missing {missing}. Rerun codes/build_corpora.py")
+print("RETRIEVAL CORPORA: PASS", ", ".join(required_corpora))'''
+
 PARTS = [
     ("markdown", None, "# S4 — Qwen2.5-7B-Instruct Q4_K_M model-size extension\nSeparate output directory: results_model2/. Do not combine with the 3B results. Runs the default evaluation conditions on the frozen 500 items per dataset."),
     ("code", "GPU and internet preflight helpers.", base.HELPERS),
@@ -136,6 +146,7 @@ PARTS = [
     ("code", "Run repository unit tests before model generation.", base.UNIT_TESTS),
     ("code", "Download the single-file 7B Q4_K_M model from a pinned source revision and record its SHA-256.", MODEL2),
     ("code", "Create the isolated results_model2 output directory and save provenance.", OUTPUT),
+    ("code", "Build and verify the three retrieval corpora before any 7B retrieval condition.", CORPUS_BUILD),
     ("code", "Sanity run: three TruthfulQA C1 items; inspect output before continuing.", run_cell("truthfulqa", 3) + '''
 rows = [json.loads(line) for line in (run_dir / "raw_truthfulqa.jsonl").read_text(encoding="utf-8").splitlines()]
 print("SANITY RAW OUTPUT:", rows[0]["raw_output"] if rows else "<no rows>")

@@ -208,6 +208,16 @@ else:
 '''
 S2_PARTS.append(("code", "Create output folder and restore an optional prior S2 zip for resume.", S2_OUTPUT))
 S2_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMON))
+S2_CORPUS_BUILD = r'''repo = Path("/kaggle/working/repo")
+code, output = run_streaming([sys.executable, "codes/build_corpora.py"], cwd=repo, env=os.environ.copy())
+if code:
+    raise RuntimeError("Corpus build failed; see the output above and check Kaggle Internet/data access")
+required_corpora = ("truthfulqa_general.jsonl", "fever_leakfree.jsonl", "halueval_leakfree.jsonl")
+missing = [name for name in required_corpora if not (repo / "data/corpora" / name).is_file()]
+if missing:
+    raise RuntimeError(f"Corpus build incomplete; missing {missing}. Rerun codes/build_corpora.py")
+print("RETRIEVAL CORPORA: PASS", ", ".join(required_corpora))'''
+S2_PARTS.append(("code", "Build and verify BM25 corpora required by C5bkv before the sanity or full run.", S2_CORPUS_BUILD))
 S2_KV_SANITY = r'''repo = Path("/kaggle/working/repo")
 for condition in ("C3kv", "C5bkv"):
     raw = run_dir / f"raw_truthfulqa_sanity_{condition}.jsonl"

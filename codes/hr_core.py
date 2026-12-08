@@ -54,9 +54,20 @@ def load_prompt(name: str) -> str:
 
 def load_corpus(name: str) -> list[dict[str, Any]]:
     """Load a persisted JSONL corpus only when its audit hash still matches."""
-    audit = json.loads((ROOT / "results/pilot/corpus_audit.json").read_text(encoding="utf-8"))
+    audit_path = ROOT / "results/pilot/corpus_audit.json"
+    if not audit_path.is_file():
+        raise RuntimeError(
+            f"Corpus audit is missing: {audit_path.relative_to(ROOT).as_posix()}; "
+            "restore the repository bundle before retrieval"
+        )
+    audit = json.loads(audit_path.read_text(encoding="utf-8"))
     entry = audit["corpora"][name]
     path = ROOT / entry["file"]
+    if not path.is_file():
+        raise RuntimeError(
+            f"Required corpus file is missing: {entry['file']}; "
+            "run codes/build_corpora.py before starting a retrieval condition"
+        )
     data = path.read_bytes()
     if sha256_bytes(data) != entry["jsonl_sha256"]:
         raise ValueError(f"Corpus audit hash mismatch: {name}")
