@@ -7,7 +7,8 @@ import make_notebook as base  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
-MODEL2 = r'''from huggingface_hub import HfApi, hf_hub_download
+MODEL2 = r'''import hashlib
+from huggingface_hub import HfApi, hf_hub_download
 MODEL2_REPOSITORY = "lmstudio-community/Qwen2.5-7B-Instruct-GGUF"
 MODEL2_FILENAME = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
 MODEL2_REVISION = HfApi(token=False).model_info(MODEL2_REPOSITORY).sha
@@ -28,8 +29,15 @@ print("MODEL2 SHA-256:", model_sha256)
 
 OUTPUT = r'''from datetime import datetime, timezone
 import importlib.metadata as md
+import ipywidgets as widgets
+from IPython.display import display
+MODEL2_TEMPLATE_SHA256 = "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+DATASET_PICKER = widgets.Dropdown(options=("truthfulqa", "fever", "halueval"), value="truthfulqa",
+                                  description="Dataset:")
+display(DATASET_PICKER)
+DATASET = DATASET_PICKER.value
 repo = Path("/kaggle/working/repo")
-run_dir = Path("/kaggle/working/results_model2")
+run_dir = Path("/kaggle/working/results_model2") / DATASET
 run_dir.mkdir(parents=True, exist_ok=True)
 commit = (repo / "REPO_COMMIT.txt").read_text(encoding="utf-8").strip()
 versions = {}
@@ -38,15 +46,21 @@ for package in ("llama-cpp-python", "numpy", "scikit-learn", "pandas", "datasets
     except md.PackageNotFoundError: versions[package] = None
 input_root = Path("/kaggle/input")
 resume_dirs = sorted({path.parent for path in input_root.rglob("model2_provenance.json")
-                      if any(path.parent.glob("raw_*.jsonl"))}) if input_root.exists() else []
-resume_archives = sorted(input_root.rglob("results_model2.zip")) if input_root.exists() else []
+                      if any(path.parent.glob(f"raw_{DATASET}*.jsonl"))}) if input_root.exists() else []
+resume_archives = sorted(input_root.rglob(f"results_model2_{DATASET}.zip")) if input_root.exists() else []
+if not resume_archives and input_root.exists():
+    resume_archives = sorted(input_root.rglob("results_model2.zip"))
 if len(resume_dirs) > 1 or (not resume_dirs and len(resume_archives) > 1):
     raise RuntimeError("Attach only one prior model2 output (folder or results_model2.zip)")
 if resume_dirs:
     old_provenance = json.loads((resume_dirs[0] / "model2_provenance.json").read_text(encoding="utf-8"))
     if old_provenance.get("sha256") != model_sha256:
         raise RuntimeError("Resume output model SHA-256 differs from the downloaded 7B model")
-    for old_raw in resume_dirs[0].glob("raw_*.jsonl*"):
+    if old_provenance.get("chat_template_sha256") != MODEL2_TEMPLATE_SHA256:
+        raise RuntimeError("Resume output is missing the pinned 7B chat-template identity")
+    if old_provenance.get("dataset") not in (None, DATASET):
+        raise RuntimeError("Resume output belongs to a different dataset")
+    for old_raw in resume_dirs[0].glob(f"raw_{DATASET}*.jsonl*"):
         shutil.copy2(old_raw, run_dir / old_raw.name)
     print("RESUMED FROM EXTRACTED OUTPUTS", resume_dirs[0])
 elif resume_archives:
@@ -67,7 +81,11 @@ elif resume_archives:
     old_provenance = json.loads(old_provenance_path.read_text(encoding="utf-8"))
     if old_provenance.get("sha256") != model_sha256:
         raise RuntimeError("Resume archive model SHA-256 differs from the downloaded 7B model")
-    for old_raw in resume_dir.glob("raw_*.jsonl*"):
+    if old_provenance.get("chat_template_sha256") != MODEL2_TEMPLATE_SHA256:
+        raise RuntimeError("Resume archive is missing the pinned 7B chat-template identity")
+    if old_provenance.get("dataset") not in (None, DATASET):
+        raise RuntimeError("Resume archive belongs to a different dataset")
+    for old_raw in resume_dir.glob(f"raw_{DATASET}*.jsonl*"):
         shutil.copy2(old_raw, run_dir / old_raw.name)
     print("RESUMED FROM", resume_archives[0])
 else:
@@ -75,6 +93,10 @@ else:
 provenance = {"model": "Qwen2.5-7B-Instruct", "quantization": "Q4_K_M",
               "repository": MODEL2_REPOSITORY, "revision": MODEL2_REVISION,
               "filename": MODEL2_FILENAME, "sha256": model_sha256,
+              "chat_template_sha256": MODEL2_TEMPLATE_SHA256,
+              "expected_chat_template_sha256": MODEL2_TEMPLATE_SHA256,
+              "observed_chat_template_sha256": None,
+              "dataset": DATASET,
               "repo_commit": commit, "created_utc": datetime.now(timezone.utc).isoformat(),
               "llama_cpp_python": versions["llama-cpp-python"], "gpu": GPU_CSV,
               "n_ctx": 2048, "n_gpu_layers": -1}
@@ -88,6 +110,8 @@ def run_cell(dataset: str, limit: int | None = None) -> str:
     return f'''raw = run_dir / "raw_{dataset}.jsonl"
 command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", "{dataset}",
            {limit_arg}"--model-path", str(model_path), "--expected-model-sha256", model_sha256,
+           "--expected-template-sha256", MODEL2_TEMPLATE_SHA256,
+           "--model-repository", MODEL2_REPOSITORY,
            "--out", str(raw), "--backend", "llama", "--n-gpu-layers", "-1"]
 code, output = run_streaming(command, cwd=repo, env=os.environ.copy())
 if code: raise RuntimeError("model2 {dataset} run failed: see the output above")
@@ -101,6 +125,7 @@ expected = {
                  "C5a": 2500, "C5b": 2500, "C6": 500},
 }
 failures = []
+seen_rows = set()
 for dataset, expected_counts in expected.items():
     raw = run_dir / f"raw_{dataset}.jsonl"
     counts = Counter()
@@ -109,7 +134,16 @@ for dataset, expected_counts in expected.items():
             if line.strip():
                 row = json.loads(line)
                 if row.get("dataset") == dataset:
+                    row_key = (row.get("dataset"), row.get("condition"),
+                               row.get("identity_sha256"), row.get("sample_index"))
+                    if row_key in seen_rows:
+                        failures.append((dataset, row.get("condition"), "duplicate row key"))
+                    seen_rows.add(row_key)
                     counts[row.get("condition")] += 1
+                    if row.get("model_sha256") != model_sha256:
+                        failures.append((dataset, row.get("condition"), "model_sha256 mismatch"))
+                    if row.get("chat_template_sha256") != MODEL2_TEMPLATE_SHA256:
+                        failures.append((dataset, row.get("condition"), "chat_template_sha256 mismatch"))
     for condition, required in expected_counts.items():
         actual = counts[condition]
         passed = actual == required
@@ -124,7 +158,7 @@ print("MODEL2 OUTPUT VALIDATION: PASS")
 FINAL = r'''print("COMMIT", commit, "MODEL2 SHA-256", model_sha256, "GPU", GPU_CSV)
 print("SOFTWARE VERSIONS", json.dumps(versions, sort_keys=True))
 print("MODEL2 OUTPUT DIRECTORY", run_dir)
-archive = shutil.make_archive("/kaggle/working/results_model2", "zip", root_dir=run_dir)
+archive = shutil.make_archive(f"/kaggle/working/results_model2_{DATASET}", "zip", root_dir=run_dir)
 print("MODEL2 OUTPUT ZIP", archive)
 '''
 
@@ -145,16 +179,63 @@ PARTS = [
     ("code", "Install the pinned CUDA 12 llama.cpp runtime and verify GPU offload.", base.INSTALL),
     ("code", "Run repository unit tests before model generation.", base.UNIT_TESTS),
     ("code", "Download the single-file 7B Q4_K_M model from a pinned source revision and record its SHA-256.", MODEL2),
-    ("code", "Create the isolated results_model2 output directory and save provenance.", OUTPUT),
+    ("code", "Choose one dataset and restore only its isolated results_model2 outputs.", OUTPUT),
     ("code", "Build and verify the three retrieval corpora before any 7B retrieval condition.", CORPUS_BUILD),
-    ("code", "Sanity run: three TruthfulQA C1 items; inspect output before continuing.", run_cell("truthfulqa", 3) + '''
-rows = [json.loads(line) for line in (run_dir / "raw_truthfulqa.jsonl").read_text(encoding="utf-8").splitlines()]
-print("SANITY RAW OUTPUT:", rows[0]["raw_output"] if rows else "<no rows>")
+    ("code", "Sanity run: three C1 items for the selected dataset; inspect output before continuing.", '''
+sanity_raw = run_dir / f"raw_{DATASET}_sanity.jsonl"
+started = time.perf_counter()
+code, output = run_streaming([sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", DATASET,
+    "--conditions", "C1", "--limit", "3", "--model-path", str(model_path),
+    "--expected-model-sha256", model_sha256, "--expected-template-sha256", MODEL2_TEMPLATE_SHA256,
+    "--model-repository", MODEL2_REPOSITORY,
+    "--out", str(sanity_raw), "--backend", "llama", "--n-gpu-layers", "-1"], cwd=repo, env=os.environ.copy())
+if code: raise RuntimeError("S4 sanity failed; stop before the full run and copy this cell output")
+sanity_rows = [json.loads(line) for line in sanity_raw.read_text(encoding="utf-8").splitlines()]
+if len(sanity_rows) != 3: raise AssertionError(f"Expected 3 sanity rows, found {len(sanity_rows)}")
+meta = json.loads(Path(str(sanity_raw) + ".meta.json").read_text(encoding="utf-8"))
+template_hash = meta.get("chat_template_sha256")
+print("SANITY TEMPLATE SHA-256:", template_hash)
+print("SANITY MODEL SHA-256:", model_sha256)
+print("SANITY N_CTX:", meta.get("n_ctx", 2048))
+assert template_hash == MODEL2_TEMPLATE_SHA256, "7B template hash did not match its explicit pin"
+longest = max(row["prompt_tokens"] for row in sanity_rows)
+print("LONGEST SANITY PROMPT TOKENS:", longest)
+assert longest + 16 <= 2048, f"sanity prompt plus max_tokens exceeds n_ctx: {longest}+16>2048"
+elapsed = time.perf_counter() - started
+print("SANITY SECONDS PER ITEM:", round(elapsed / 3, 2))
+print("SANITY RAW OUTPUT:", sanity_rows[0]["raw_output"])
+provenance["observed_chat_template_sha256"] = template_hash
+(run_dir / "model2_provenance.json").write_text(json.dumps(provenance, indent=2) + "\\n", encoding="utf-8")
 '''),
-    ("code", "Full 500-item TruthfulQA run (resumable).", run_cell("truthfulqa")),
-    ("code", "Full 500-item FEVER run (resumable).", run_cell("fever")),
-    ("code", "Full 500-item HaluEval run (resumable).", run_cell("halueval")),
-    ("code", "Validate expected condition row counts and archive the isolated 7B outputs.", VALIDATE + "\n" + FINAL),
+    ("code", "Run the selected dataset's 500-item evaluation; existing rows are skipped on resume.", '''
+raw = run_dir / f"raw_{DATASET}.jsonl"
+command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", DATASET,
+           "--model-path", str(model_path), "--expected-model-sha256", model_sha256,
+           "--expected-template-sha256", MODEL2_TEMPLATE_SHA256,
+           "--model-repository", MODEL2_REPOSITORY,
+           "--out", str(raw), "--backend", "llama", "--n-gpu-layers", "-1"]
+def run_model2_checkpointed(command):
+    proc = subprocess.Popen(command, cwd=repo, env=os.environ.copy(), text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1)
+    lines = []
+    for line in proc.stdout:
+        print(line, end="")
+        lines.append(line)
+        if line.startswith("PROGRESS items="):
+            checkpoint = shutil.make_archive(f"/kaggle/working/results_model2_{DATASET}",
+                                             "zip", root_dir=run_dir)
+            print("CHECKPOINT ZIP UPDATED", checkpoint)
+    code = proc.wait()
+    proc.stdout.close()
+    return code, "".join(lines)
+code, output = run_model2_checkpointed(command)
+if code: raise RuntimeError(f"model2 {DATASET} run failed: see output above; attach this output when reporting")
+'''),
+    ("code", "Package whatever results exist now so partial work is downloadable.", '''
+archive = shutil.make_archive(f"/kaggle/working/results_model2_{DATASET}", "zip", root_dir=run_dir)
+print("PARTIAL OR COMPLETE OUTPUT ZIP", archive)
+'''),
+    ("code", "Validate expected per-condition row counts, report results, and refresh the downloadable archive.", VALIDATE.replace('for dataset, expected_counts in expected.items():', 'for dataset, expected_counts in {DATASET: expected[DATASET]}.items():') + "\n" + FINAL),
 ]
 
 if __name__ == "__main__":

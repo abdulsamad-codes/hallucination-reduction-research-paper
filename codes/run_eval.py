@@ -253,16 +253,25 @@ def run_experiment(
     n_threads: int | None = None, limit: int | None = None, reverse: bool = False,
     dry_run_check: bool = False, backend: Any | None = None,
     expected_model_sha256: str | None = None,
+    expected_template_sha256: str | None = None,
+    model_repository: str | None = None,
     item_loader: Callable[[str, str], list[dict[str, Any]]] = load_indexed_items,
 ) -> int:
     """Run selected conditions and return the number of new generation calls."""
+    template_pin = hr_core.expected_chat_template_sha256(expected_template_sha256)
     metadata = model_metadata(model_path, expected_model_sha256=expected_model_sha256)
     metadata.update({"split": split, "datasets": list(datasets), "backend": backend_name,
                      "n_gpu_layers": n_gpu_layers, "n_threads": n_threads,
                      "n_ctx": metadata.get("n_ctx", 2048), "cuda_version": metadata.get("cuda_version"),
                      "index_build_s": {},
                      "seed": hr_core.SEED, "start_timestamp_utc": utc_now(),
-                     "end_timestamp_utc": None})
+                     "end_timestamp_utc": None,
+                     "expected_chat_template_sha256": template_pin,
+                     "chat_template_sha256": None,
+                     "model_filename": model_path.name,
+                     "model_repository": (model_repository or
+                         ("lmstudio-community/Qwen2.5-7B-Instruct-GGUF"
+                          if expected_template_sha256 is not None else None))})
     meta_path = Path(str(out_path) + ".meta.json")
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     if meta_path.exists():
@@ -305,6 +314,9 @@ def run_experiment(
             print(f"tokenizer unavailable; dry-run token budget skipped: {type(exc).__name__}: {exc}")
 
     new_calls = 0
+    total_items = sum(len(items) for items, _ in prepared.values())
+    completed_items = 0
+    progress_started = time.perf_counter()
     with hr_core.JsonlResultWriter(out_path) as writer:
         for dataset, (items, selected_conditions) in prepared.items():
             rankers, records_by_id, build_times = load_retrievers(dataset, selected_conditions)
@@ -351,7 +363,16 @@ def run_experiment(
                                                       "gold": new_gold, "swapped": not original["swapped"]}
                     condition_gold = (prompt_item["option_data"]["gold"]
                                       if dataset == "halueval" else item["gold"])
-                    rendered, prompt_hash = hr_core.build_prompt(dataset, condition, prompt_item, passages)
+                    if expected_template_sha256 is None:
+                        rendered, prompt_hash = hr_core.build_prompt(
+                            dataset, condition, prompt_item, passages)
+                    else:
+                        rendered, prompt_hash = hr_core.build_prompt(
+                            dataset, condition, prompt_item, passages,
+                            expected_template_sha256=expected_template_sha256)
+                    metadata["chat_template_sha256"] = hr_core.ACTIVE_CHAT_TEMPLATE_SHA256 or template_pin
+                    meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
+                                         encoding="utf-8")
                     tokenizer_prompt_tokens = None
                     if tokenizer is not None:
                         count = len(tokenizer.encode(rendered, add_special_tokens=False))
@@ -393,6 +414,8 @@ def run_experiment(
                                "identity_sha256": item["identity_sha256"], "row_position": item["row_position"],
                                "sample_index": sample_index, "rendered_prompt": rendered,
                                "rendered_prompt_sha256": prompt_hash,
+                               "chat_template_sha256": (hr_core.ACTIVE_CHAT_TEMPLATE_SHA256 or template_pin),
+                               "model_sha256": metadata.get("model_sha256"),
                                "token_roundtrip_passed": True,
                                "qwen_tokenizer_prompt_tokens": tokenizer_prompt_tokens,
                                "retrieved": ([] if condition == "C4e" else
@@ -417,9 +440,22 @@ def run_experiment(
                                 "latency_ms": latency_ms, "retrieval_ms": retrieval_ms, "temperature": temperature,
                                "top_p": top_p, "top_k": top_k, "seed": sample_seed}
                         writer.write(row)
+                completed_items += 1
+                if completed_items % 25 == 0:
+                    elapsed = max(time.perf_counter() - progress_started, 1e-9)
+                    rows_per_minute = new_calls * 60.0 / elapsed
+                    remaining = max(total_items - completed_items, 0)
+                    seconds_per_item = elapsed / max(completed_items, 1)
+                    eta_seconds = remaining * seconds_per_item
+                    print(
+                        f"PROGRESS items={completed_items}/{total_items} rows={new_calls} "
+                        f"elapsed_min={elapsed / 60:.1f} rows_per_min={rows_per_minute:.1f} "
+                        f"estimated_remaining_min={eta_seconds / 60:.1f}"
+                    )
 
     metadata["end_timestamp_utc"] = utc_now()
     metadata["new_calls"] = new_calls
+    metadata["chat_template_sha256"] = hr_core.ACTIVE_CHAT_TEMPLATE_SHA256 or template_pin
     meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"new calls: {new_calls}")
     return new_calls
@@ -433,6 +469,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--conditions", help="Comma-separated frozen condition names")
     parser.add_argument("--model-path", type=Path, default=ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf")
     parser.add_argument("--expected-model-sha256", help="Expected model digest; defaults to the frozen 3B model hash")
+    parser.add_argument("--expected-template-sha256", help="Opt in to the separately pinned 7B chat template")
+    parser.add_argument("--model-repository", help="Model repository identity for result metadata")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--backend", choices=("llama", "fake"), default="llama")
     parser.add_argument("--n-gpu-layers", type=int, default=-1)
@@ -450,6 +488,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit("--limit must be nonnegative")
     if args.expected_model_sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", args.expected_model_sha256):
         raise SystemExit("--expected-model-sha256 must be exactly 64 hexadecimal characters")
+    try:
+        hr_core.expected_chat_template_sha256(args.expected_template_sha256)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     datasets = DATASETS if args.dataset == "all" else (args.dataset,)
     conditions = args.conditions.split(",") if args.conditions is not None else None
     for dataset in datasets:
@@ -458,7 +500,9 @@ def main(argv: list[str] | None = None) -> None:
                    model_path=args.model_path, out_path=args.out, backend_name=args.backend,
                    n_gpu_layers=args.n_gpu_layers, n_threads=args.n_threads, limit=args.limit,
                    reverse=args.reverse, dry_run_check=args.dry_run_check,
-                   expected_model_sha256=args.expected_model_sha256)
+                   expected_model_sha256=args.expected_model_sha256,
+                   expected_template_sha256=args.expected_template_sha256,
+                   model_repository=args.model_repository)
 
 
 if __name__ == "__main__":

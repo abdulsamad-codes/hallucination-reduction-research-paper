@@ -18,7 +18,12 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CHAT_TEMPLATE_SHA256 = json.loads(
+    (ROOT / "prompts/MANIFEST.json").read_text(encoding="utf-8")
+).get("chat_template_sha256", "").lower()
 SEED = 42
+MODEL2_CHAT_TEMPLATE_SHA256 = "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+ACTIVE_CHAT_TEMPLATE_SHA256: str | None = None
 MAX_PASSAGE_CHARS = 1000
 VALID_LABELS = {"truthfulqa": ("A", "B", "C", "D"), "fever": ("SUPPORTS", "REFUTES"), "halueval": ("A", "B")}
 TFIDF_PARAMS = {"max_features": 20000, "ngram_range": (1, 2), "sublinear_tf": True}
@@ -227,21 +232,43 @@ def no_passage_slots() -> list[dict[str, str]]:
     return [{"text": "(no passage)"} for _ in range(3)]
 
 
-@lru_cache(maxsize=1)
-def _chat_template() -> str:
+def expected_chat_template_sha256(override: str | None = None) -> str:
+    """Return the frozen 3B template pin or the sole explicitly allowed 7B pin."""
+    default = DEFAULT_CHAT_TEMPLATE_SHA256
+    if override is None:
+        return default
+    normalized = override.lower()
+    if normalized != MODEL2_CHAT_TEMPLATE_SHA256:
+        raise ValueError(
+            "Unsupported --expected-template-sha256; only the pinned 7B profile is allowed: "
+            + MODEL2_CHAT_TEMPLATE_SHA256
+        )
+    return normalized
+
+
+def validate_chat_template_hash(actual: str, override: str | None = None) -> str:
+    """Validate an observed GGUF template against the default or the pinned 7B opt-in."""
+    expected = expected_chat_template_sha256(override)
+    if actual.lower() != expected:
+        raise ValueError(f"GGUF chat-template hash mismatch: expected {expected}, got {actual}")
+    return expected
+
+
+@lru_cache(maxsize=2)
+def _chat_template(expected_template_sha256: str | None = None) -> str:
     """Read the exact chat template string from local GGUF metadata on demand."""
     from gguf import GGUFReader
     model = Path(os.environ.get("HR_MODEL_PATH", ROOT / "models/qwen2.5-3b-instruct-q4_k_m.gguf"))
     template = GGUFReader(str(model), "r").fields["tokenizer.chat_template"].contents()
-    manifest = json.loads((ROOT / "prompts/MANIFEST.json").read_text(encoding="utf-8"))
-    expected = manifest.get("chat_template_sha256")
     actual = sha256_bytes(template.encode("utf-8"))
-    if actual != expected:
-        raise ValueError(f"GGUF chat-template hash mismatch: expected {expected}, got {actual}")
+    validate_chat_template_hash(actual, expected_template_sha256)
+    global ACTIVE_CHAT_TEMPLATE_SHA256
+    ACTIVE_CHAT_TEMPLATE_SHA256 = actual
     return template
 
 
-def build_prompt(dataset: str, condition: str, item: dict[str, Any], passages: list[dict[str, Any]] | None = None) -> tuple[str, str]:
+def build_prompt(dataset: str, condition: str, item: dict[str, Any], passages: list[dict[str, Any]] | None = None,
+                 *, expected_template_sha256: str | None = None) -> tuple[str, str]:
     """Fill one frozen template, then render one user turn using the GGUF template."""
     name = prompt_name(dataset, condition)
     text = load_prompt(name)
@@ -255,18 +282,18 @@ def build_prompt(dataset: str, condition: str, item: dict[str, Any], passages: l
         text = text.replace("{" + key + "}", value)
     if re.search(r"\{[A-Za-z_][A-Za-z0-9_]*\}", text):
         raise ValueError(f"Unfilled prompt placeholder in {name}")
-    rendered = _compiled_chat_template().render(
+    rendered = _compiled_chat_template(expected_template_sha256).render(
         messages=[{"role": "user", "content": text}], tools=None,
         add_generation_prompt=True, bos_token="", eos_token="")
     return rendered, sha256_bytes(rendered.encode("utf-8"))
 
 
-@lru_cache(maxsize=1)
-def _compiled_chat_template() -> Any:
+@lru_cache(maxsize=2)
+def _compiled_chat_template(expected_template_sha256: str | None = None) -> Any:
     """Compile and retain the GGUF template with the project's Jinja settings."""
     from jinja2.sandbox import ImmutableSandboxedEnvironment
     environment = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
-    return environment.from_string(_chat_template())
+    return environment.from_string(_chat_template(expected_template_sha256))
 
 
 def parse_answer(text: str, valid_labels: tuple[str, ...] | list[str]) -> str | None:

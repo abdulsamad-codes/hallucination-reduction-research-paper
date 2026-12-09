@@ -33,6 +33,7 @@ def run_clean_bundle_tests(bundle: Path = ROOT / "dist/hr_repo.zip") -> int:
 
         env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP")
                if name in os.environ}
+        env["HR_CLEAN_BUNDLE_TEST"] = "1"
         command = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
         result = subprocess.run(command, cwd=destination, env=env, capture_output=True,
                                 text=True, encoding="utf-8", errors="replace")
