@@ -48,12 +48,16 @@ class Amendment11NotebookTests(unittest.TestCase):
         for name in ("C3r1", "C3r2", "C3t1"):
             self.assertNotIn(f'"--conditions", "{name}', "\n".join(run_cells))
 
-    def test_s3_dataset_selector_and_resume_are_clickable_without_code_edits(self):
+    def test_s3_dataset_value_is_explicit_locked_and_resume_safe(self):
         s3 = json.loads((ROOT / "kaggle/s3_cot.ipynb").read_text(encoding="utf-8"))
         sources = ["".join(cell["source"]) for cell in s3["cells"] if cell["cell_type"] == "code"]
-        self.assertTrue(any("widgets.Dropdown" in source for source in sources))
-        self.assertTrue(any("DATASET = DATASET_PICKER.value" in source for source in sources))
-        self.assertTrue(any('rglob(resume_name)' in source for source in sources))
+        self.assertTrue(any('DATASET = "truthfulqa"' in source for source in sources))
+        self.assertFalse(any("DATASET_PICKER" in source or "widgets.Dropdown" in source for source in sources))
+        self.assertTrue(any("SELECTED_DATASET = DATASET" in source for source in sources))
+        self.assertTrue(any("DATASET SELECTED:" in source for source in sources))
+        self.assertTrue(any("IGNORING PRIOR OUTPUT FOR OTHER DATASET" in source for source in sources))
+        self.assertTrue(any("s3_cot_provenance.json" in source for source in sources))
+        self.assertTrue(any('rglob("s3_cot_*.zip")' in source for source in sources))
 
     def test_s1_determinism_discovery_and_summary_distinguish_skips(self):
         s1 = json.loads((ROOT / "kaggle/s1_gold_pools.ipynb").read_text(encoding="utf-8"))

@@ -277,23 +277,56 @@ S2_PARTS.append(("code", "Validate all five conditions on all datasets; fail lou
 S2_PARTS.append(("code", "Zip the resumable voting outputs.", 'archive = shutil.make_archive("/kaggle/working/s2_voting", "zip", root_dir=run_dir)\nprint("OUTPUT ZIP", archive)'))
 S2_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", finish("/kaggle/working/s2_voting", [f"raw_{d}_eval.jsonl" for d in ("truthfulqa","fever","halueval")])) )
 
-S3_PARTS = [("markdown", None, "# S3 — Chain-of-thought\nChoose a dataset with the dropdown. Run this notebook once per dataset. GPU T4, Internet On, persistent session.")] + SETUP
-S3_PARTS.append(("code", "Choose one dataset in the selector (no code edit needed).", '''import ipywidgets as widgets
-from IPython.display import display
-DATASET_PICKER = widgets.Dropdown(options=("truthfulqa", "fever", "halueval"), value="truthfulqa",
-                                  description="Dataset:")
-display(DATASET_PICKER)'''))
-S3_OUTPUT = r'''DATASET = DATASET_PICKER.value
-if DATASET not in {"truthfulqa", "fever", "halueval"}:
+S3_PARTS = [("markdown", None, "# S3 — Chain-of-thought\nSet DATASET in Cell 7 before running downstream cells. Run this notebook once per dataset. GPU T4, Internet On, persistent session.")] + SETUP
+S3_PARTS.append(("code", "Set DATASET here, then run this cell before downstream cells.", '''DATASET = "truthfulqa"  # Edit to truthfulqa, fever, or halueval, then rerun this cell and all later cells.
+ALLOWED_DATASETS = ("truthfulqa", "fever", "halueval")
+if DATASET not in ALLOWED_DATASETS:
+    raise ValueError(f"DATASET must be one of {ALLOWED_DATASETS}; got {DATASET!r}")'''))
+S3_OUTPUT = r'''if DATASET not in {"truthfulqa", "fever", "halueval"}:
     raise ValueError("DATASET must be truthfulqa, fever, or halueval")
+SELECTED_DATASET = DATASET
+EXPECTED_ROWS = 3000
 OUTPUT_DIR = f"/kaggle/working/s3_cot_{DATASET}"
 run_dir = Path(OUTPUT_DIR); run_dir.mkdir(parents=True, exist_ok=True)
+def assert_s3_dataset(cell_name, require_provenance=False):
+    print(f"DATASET {cell_name}: {DATASET.upper()}")
+    if DATASET != SELECTED_DATASET or run_dir.name != f"s3_cot_{SELECTED_DATASET}":
+        raise RuntimeError(f"Dataset changed after Cell 7: selected={SELECTED_DATASET}, current={DATASET}; rerun Cell 7 and Cell 8 before any model call")
+    if require_provenance:
+        provenance_path = run_dir / "s3_cot_provenance.json"
+        if not provenance_path.is_file():
+            raise RuntimeError(f"Missing selected-dataset provenance: {provenance_path}")
+        saved = json.loads(provenance_path.read_text(encoding="utf-8"))
+        if saved.get("dataset") != SELECTED_DATASET:
+            raise RuntimeError(f"Refusing to use/package provenance dataset={saved.get('dataset')!r} for selected={SELECTED_DATASET!r}")
+        wrong_raw = [p.name for p in run_dir.glob("raw_*.jsonl*")
+                     if not p.name.startswith(f"raw_{SELECTED_DATASET}_")]
+        if wrong_raw:
+            raise RuntimeError(f"Refusing to package raw files for another dataset: {wrong_raw}")
+
+print(f"DATASET SELECTED: {SELECTED_DATASET.upper()}")
+print("EXPECTED ROW COUNT:", EXPECTED_ROWS)
+print("OUTPUT FILES:", f"raw_{DATASET}_C1cot.jsonl", f"raw_{DATASET}_C3cot.jsonl", f"s3_cot_{DATASET}.zip")
+provenance = {"dataset": DATASET, "expected_rows": EXPECTED_ROWS,
+              "repo_commit": (Path("/kaggle/working/repo") / "REPO_COMMIT.txt").read_text(encoding="utf-8").strip()}
+(run_dir / "s3_cot_provenance.json").write_text(json.dumps(provenance, indent=2) + chr(10), encoding="utf-8")
 resume_name = f"s3_cot_{DATASET}.zip"
 input_root = Path("/kaggle/input")
 raw_name = f"raw_{DATASET}_C1cot.jsonl"
-resume_dirs = sorted(path.parent for path in input_root.rglob(raw_name)
-                     if (path.parent / f"raw_{DATASET}_C3cot.jsonl").is_file()) if input_root.exists() else []
-resume_archives = sorted(input_root.rglob(resume_name)) if input_root.exists() else []
+resume_dirs = []
+resume_archives = []
+if input_root.exists():
+    for candidate in sorted(input_root.rglob("s3_cot_provenance.json")):
+        saved = json.loads(candidate.read_text(encoding="utf-8"))
+        if saved.get("dataset") != SELECTED_DATASET:
+            print(f"IGNORING PRIOR OUTPUT FOR OTHER DATASET: {saved.get('dataset')!r} at {candidate.parent}")
+        elif (candidate.parent / raw_name).is_file() and (candidate.parent / f"raw_{DATASET}_C3cot.jsonl").is_file():
+            resume_dirs.append(candidate.parent)
+    for candidate in sorted(input_root.rglob("s3_cot_*.zip")):
+        if candidate.name != resume_name:
+            print(f"IGNORING PRIOR OUTPUT FOR OTHER DATASET: {candidate.name}")
+        else:
+            resume_archives.append(candidate)
 if len(resume_dirs) > 1 or (not resume_dirs and len(resume_archives) > 1):
     raise RuntimeError(f"Attach only one complete prior {DATASET} output (folder or {resume_name})")
 if resume_dirs:
@@ -308,30 +341,38 @@ elif resume_archives:
             member_path = PurePosixPath(member.filename)
             if member_path.is_absolute() or ".." in member_path.parts:
                 raise RuntimeError(f"Unsafe path in resume archive: {member.filename}")
+        provenance_members = [name for name in archive.namelist() if name.endswith("s3_cot_provenance.json")]
+        if len(provenance_members) != 1:
+            raise RuntimeError(f"Prior archive must contain exactly one s3_cot_provenance.json: {resume_archives[0]}")
+        saved = json.loads(archive.read(provenance_members[0]).decode("utf-8"))
+        if saved.get("dataset") != SELECTED_DATASET:
+            raise RuntimeError(f"Prior archive dataset {saved.get('dataset')!r} does not match {SELECTED_DATASET!r}")
         archive.extractall(run_dir)
     print("RESUMED FROM", resume_archives[0])
 else:
     print(f"No prior {resume_name} attached; starting a new run")
 '''
 S3_PARTS.append(("code", "Lock the selected dataset, restore its prior zip if attached, and set the isolated output path.", S3_OUTPUT))
-S3_PARTS.append(("code", "Confirm commit, model hash and output context.", COMMON))
-S3_PARTS.append(("code", "Sanity run: three C1cot items for DATASET; inspect raw output before continuing.", r'''raw = run_dir / f"raw_{DATASET}_sanity.jsonl"
+S3_PARTS.append(("code", "Confirm commit, model hash and output context.", 'assert_s3_dataset("Cell 9 preflight")\n' + COMMON))
+S3_PARTS.append(("code", "Sanity run: three C1cot items for DATASET; inspect raw output before continuing.", r'''assert_s3_dataset("Cell 10 sanity")
+raw = run_dir / f"raw_{DATASET}_sanity.jsonl"
 command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", DATASET, "--conditions", "C1cot", "--limit", "3", "--model-path", str(model), "--out", str(raw), "--backend", "llama"]
 code, output = run_streaming(command, cwd=repo, env=os.environ.copy())
 if code: raise RuntimeError("sanity run failed")
 rows = [json.loads(line) for line in raw.read_text().splitlines()]
 print("SANITY RAW OUTPUT:", rows[0]["raw_output"] if rows else "<no rows>")'''))
-S3_PARTS.append(("code", "Run C1cot then C3cot for the selected dataset; resume existing rows.", r'''for condition in ("C1cot", "C3cot"):
+S3_PARTS.append(("code", "Run C1cot then C3cot for the selected dataset; resume existing rows.", r'''assert_s3_dataset("Cell 11 full run", require_provenance=True)
+for condition in ("C1cot", "C3cot"):
     raw = run_dir / f"raw_{DATASET}_{condition}.jsonl"
     command = [sys.executable, "codes/run_eval.py", "--split", "eval", "--dataset", DATASET, "--conditions", condition,
                "--model-path", str(model), "--out", str(raw), "--backend", "llama"]
     code, output = run_streaming(command, cwd=repo, env=os.environ.copy())
     if code: raise RuntimeError(f"{condition} failed; see output")'''))
-S3_PARTS.append(("code", "Archive this dataset's CoT results.", 'archive = shutil.make_archive(f"/kaggle/working/s3_cot_{DATASET}", "zip", root_dir=run_dir)\nprint("OUTPUT ZIP", archive)'))
+S3_PARTS.append(("code", "Archive this dataset's CoT results.", 'assert_s3_dataset("Cell 12 archive", require_provenance=True)\narchive = shutil.make_archive(f"/kaggle/working/s3_cot_{DATASET}", "zip", root_dir=run_dir)\nprint("OUTPUT ZIP", archive)'))
 S3_FINISH = finish("/kaggle/working/s3_cot_truthfulqa", ["raw_truthfulqa_C1cot.jsonl", "raw_truthfulqa_C3cot.jsonl"])
 S3_FINISH = S3_FINISH.replace('Path("/kaggle/working/s3_cot_truthfulqa")', 'Path(f"/kaggle/working/s3_cot_{DATASET}")')
 S3_FINISH = S3_FINISH.replace("'raw_truthfulqa_C1cot.jsonl'", 'f"raw_{DATASET}_C1cot.jsonl"').replace("'raw_truthfulqa_C3cot.jsonl'", 'f"raw_{DATASET}_C3cot.jsonl"')
-S3_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", S3_FINISH))
+S3_PARTS.append(("code", "Print final commit, package versions, GPU, model check and condition row counts.", 'assert_s3_dataset("Cell 13 final summary", require_provenance=True)\n' + S3_FINISH))
 
 for filename, parts in (("s1_gold_pools.ipynb", S1_PARTS), ("s2_voting.ipynb", S2_PARTS), ("s3_cot.ipynb", S3_PARTS)):
     base.write_notebook(ROOT / "kaggle" / filename, parts)
