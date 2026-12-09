@@ -49,8 +49,9 @@ class DatasetSelectionNotebookTests(unittest.TestCase):
 
     @staticmethod
     def _exec(source, namespace, root):
-        source = source.replace("/kaggle/working", root.as_posix())
-        source = source.replace("/kaggle/input", (root / "input").as_posix())
+        relative_root = root.resolve().relative_to(ROOT.resolve()).as_posix()
+        source = source.replace("/kaggle/working", relative_root)
+        source = source.replace("/kaggle/input", f"{relative_root}/input")
         exec(compile(source, "notebook-cell", "exec"), namespace)
 
     @staticmethod
