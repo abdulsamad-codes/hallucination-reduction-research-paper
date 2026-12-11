@@ -8,7 +8,7 @@ import pandas as pd
 from datasets import load_dataset
 
 
-ROOT = Path(r"F:\Research Paper Work")
+ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw"
 PROCESSED_DIR = ROOT / "data" / "processed"
 RESULTS_DIR = ROOT / "results" / "pilot"
