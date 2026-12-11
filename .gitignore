@@ -38,3 +38,15 @@ results/pilot/attempt2/repro_reverse.jsonl
 versions/
 results/**/*.zip
 _paper/
+
+# Local submission bundles, notebook checkpoints, and credential files
+*.zip
+.ipynb_checkpoints/
+*.key
+kaggle.json
+*credential*
+Research Paper Work.zip
+results/pilot/data_check_summary.json
+results/pilot/halueval_removal_breakdown.txt
+results/s results/
+codes/make_deposit.py
